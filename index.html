@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ELVYS FOOTBALL AI</title>
+<style>
+:root{--bg:#08111f;--panel:#101e31;--line:#23354e;--txt:#edf4ff;--muted:#91a4bd;--green:#43e0a1;--blue:#65a9ff}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 80% 0,#122b42 0,transparent 35%),var(--bg);color:var(--txt);font:15px Arial,sans-serif}
+header{padding:24px 5%;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+.brand{font-weight:900;letter-spacing:1.5px;font-size:21px}.brand span{color:var(--green)}.badge{color:var(--green);border:1px solid #27684f;padding:7px 11px;border-radius:20px;font-size:12px}
+main{max-width:1200px;margin:30px auto;padding:0 20px}.hero h1{font-size:clamp(28px,5vw,44px);margin:0 0 10px}.hero p{color:var(--muted);line-height:1.6;max-width:760px}
+.toolbar{display:flex;gap:10px;flex-wrap:wrap;margin:24px 0}.toolbar input,.toolbar button{background:var(--panel);color:var(--txt);border:1px solid var(--line);padding:12px 14px;border-radius:10px}.toolbar button{background:var(--green);color:#062015;border:0;font-weight:bold;cursor:pointer}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:22px 0}.card,.match{background:linear-gradient(145deg,#122239,#0e1a2b);border:1px solid var(--line);border-radius:15px;padding:18px}.label{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:1px}.value{font-size:22px;font-weight:bold;margin-top:9px}.sectionhead{display:flex;justify-content:space-between;align-items:center;margin:32px 0 14px}.sectionhead h2{margin:0}.notice{padding:13px 15px;border:1px solid #725b27;background:#302817;color:#ffdf93;border-radius:10px;line-height:1.5}
+.matches{display:grid;gap:13px}.matchtop{display:flex;justify-content:space-between;color:var(--muted);font-size:12px}.teams{font-size:19px;font-weight:bold;margin:15px 0}.scores{display:flex;gap:8px;flex-wrap:wrap}.score{background:#0a1727;border:1px solid #29405d;padding:9px 12px;border-radius:9px}.score b{color:var(--green);display:block;font-size:18px}.empty{padding:30px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:14px}
+footer{color:var(--muted);text-align:center;padding:35px 15px;font-size:12px}
+@media(max-width:700px){.grid{grid-template-columns:1fr}.teams{font-size:17px}}
+</style></head><body>
+<header><div class="brand">ELVYS <span>FOOTBALL AI</span></div><div class="badge">ULTIMATE PREDICTOR · BÊTA</div></header>
+<main><section class="hero"><h1>Les scores exacts, analysés autrement.</h1><p>Un tableau de bord pour consulter les rencontres, comparer les probabilités et suivre les prédictions. Les données indisponibles sont signalées clairement : aucun pronostic de source n'est inventé.</p></section>
+<div class="grid"><div class="card"><div class="label">Calendrier</div><div class="value">Automatique*</div></div><div class="card"><div class="label">Moteur indépendant</div><div class="value">Poisson · bêta</div></div><div class="card"><div class="label">Sources externes</div><div class="value">Connexion à finaliser</div></div></div>
+<div id="notice" class="notice">Chargement de l'état du service…</div>
+<div class="toolbar"><input type="date" id="date"><button onclick="loadMatches()">Charger les matchs</button></div>
+<div class="sectionhead"><h2>Rencontres</h2><span id="count" class="label">0 match</span></div>
+<div id="matches" class="matches"><div class="empty">Chargement…</div></div>
+</main><footer>ELVYS FOOTBALL AI · Les scores exacts sont très incertains. Une probabilité n'est jamais une garantie.</footer>
+<script>
+const today=new Date();document.getElementById('date').value=new Date(today.getTime()-today.getTimezoneOffset()*60000).toISOString().slice(0,10);
+async function loadMatches(){const box=document.getElementById('matches');box.innerHTML='<div class="empty">Récupération des rencontres…</div>';try{const d=document.getElementById('date').value;const r=await fetch('/api/fixtures?date='+d);const data=await r.json();document.getElementById('notice').textContent=data.notice||'Données chargées.';document.getElementById('count').textContent=(data.fixtures||[]).length+' match(s)';if(!data.fixtures?.length){box.innerHTML='<div class="empty">Aucune rencontre disponible. Configurez la clé API du fournisseur pour activer le calendrier automatique.</div>';return}box.innerHTML=data.fixtures.map(m=>`<article class="match"><div class="matchtop"><span>${m.league}</span><span>${new Date(m.time).toLocaleString('fr-FR')} · ${m.status}</span></div><div class="teams">${m.home} — ${m.away}</div><div class="label">Top 5 scores du modèle · probabilités estimées</div><div class="scores">${m.predictions.map(p=>`<div class="score"><b>${p.score}</b>${p.probability}%</div>`).join('')}</div></article>`).join('')}catch(e){box.innerHTML='<div class="empty">Impossible de joindre le serveur.</div>'}}
+loadMatches();
+</script></body></html>

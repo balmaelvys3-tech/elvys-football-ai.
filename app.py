@@ -2,11 +2,9 @@ import os, math, requests
 from datetime import datetime, timezone
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
-from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 
 app=FastAPI(title="ELVYS FOOTBALL AI")
-app.mount("/static", StaticFiles(directory="static"), name="static")
 
 API_KEY=os.getenv("API_FOOTBALL_KEY","")
 API_HOST="https://v3.football.api-sports.io"
@@ -26,7 +24,7 @@ def forecast(home, away):
 
 @app.get("/", response_class=HTMLResponse)
 def home():
-    return FileResponse("static/index.html")
+    return FileResponse("index.html")
 
 @app.get("/api/status")
 def status():

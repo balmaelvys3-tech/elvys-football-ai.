@@ -100,6 +100,38 @@ class BackendValidationTests(unittest.TestCase):
         for key in ("injuries", "suspensions", "lineups", "pitch", "weather", "motivation", "referee"):
             with self.subTest(factor=key):
                 self.assertIn(factors[key], ("not_available", "optional_open_meteo_requires_fixture_stadium_coordinates"))
+    def test_data_quality_audit_counts_missing_fields_invalid_scores_and_duplicates(self):
+        original_tree, original_fetch = app.data_tree, app.fetch_many
+        fixtures_path = "data/eng.1/fixtures_2025-26.csv"
+        results_path = "data/eng.1/results_2025-26.csv"
+        fixture_rows = [
+            {"date":"2026-12-01","home":"A","away":"B"},
+            {"date":"2026-12-01","home":"A","away":"B"},
+            {"date":"","home":"","away":"C"}
+        ]
+        result_rows = [
+            {"date":"2026-11-01","home":"A","away":"B","ft_home":"2","ft_away":"1"},
+            {"date":"2026-11-01","home":"A","away":"B","ft_home":"x","ft_away":"1"}
+        ]
+        app.data_tree = lambda: ([fixtures_path], [results_path])
+        source_rows = {fixtures_path: fixture_rows, results_path: result_rows}
+        app.fetch_many = lambda paths: (
+            {path: source_rows[path] for path in paths if path in source_rows}, []
+        )
+        try:
+            result = app.data_quality()
+        finally:
+            app.data_tree, app.fetch_many = original_tree, original_fetch
+        self.assertEqual(result["competitions_scanned"], 1)
+        totals = result["totals"]
+        self.assertEqual(totals["fixtures"], 3)
+        self.assertEqual(totals["fixtures_missing_teams"], 1)
+        self.assertEqual(totals["fixtures_missing_dates"], 1)
+        self.assertEqual(totals["duplicate_fixtures"], 1)
+        self.assertEqual(totals["results"], 2)
+        self.assertEqual(totals["results_invalid_scores"], 1)
+        self.assertEqual(totals["duplicate_results"], 1)
+
 
 class FrontendContractTests(unittest.TestCase):
     def test_results_and_live_panels_are_present(self):
@@ -108,8 +140,8 @@ class FrontendContractTests(unittest.TestCase):
             'id="resultsPanel"', 'id="resultsDate"', 'id="resultsMatches"',
             'id="livePanel"', 'id="liveMatches"', "/api/results?date=",
             'id="performanceDetails"', 'id="top5Hit"', 'id="outcomeHit"',
-            'id="scoreLogLoss"', 'id="outcomeBrier"', 'id="performanceCoverage"', 'id="leaguePerformance"', 'id="probabilityCalibration"', 'id="monthlyPerformance"',
-            "function metricValue", "function loadPerformance", "function loadLeaguePerformance", "function loadProbabilityCalibration", "function loadMonthlyPerformance",
+            'id="scoreLogLoss"', 'id="outcomeBrier"', 'id="performanceCoverage"', 'id="leaguePerformance"', 'id="probabilityCalibration"', 'id="monthlyPerformance"', 'id="dataQuality"',
+            "function metricValue", "function loadPerformance", "function loadLeaguePerformance", "function loadProbabilityCalibration", "function loadMonthlyPerformance", "function loadDataQuality",
             "function resultCard", "function loadResults"
         ):
             with self.subTest(expected=expected):

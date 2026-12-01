@@ -171,7 +171,7 @@ class FrontendContractTests(unittest.TestCase):
             'id="performanceDetails"', 'id="top5Hit"', 'id="outcomeHit"',
             'id="scoreLogLoss"', 'id="outcomeBrier"', 'id="performanceCoverage"', 'id="leaguePerformance"', 'id="probabilityCalibration"', 'id="monthlyPerformance"', 'id="dataQuality"', 'function loadDataQuality', 'Tirs cadrés disponibles',
             "function metricValue", "function loadPerformance", "function loadLeaguePerformance", "function loadProbabilityCalibration", "function loadMonthlyPerformance", "function loadDataQuality",
-            "function resultCard", "function loadResults"
+            "function resultCard", "function loadResults", "historique insuffisant", "data_quality"
         ):
             with self.subTest(expected=expected):
                 self.assertIn(expected, html)
@@ -270,16 +270,33 @@ class V5ApiRegressionTests(unittest.TestCase):
     def test_fixture_prediction_is_saved_and_reused(self):
         path = "data/eng.1/fixtures_2627.csv"
         fixture = {"date": "2099-01-01", "time": "18:00", "home": "Arsenal", "away": "Chelsea"}
+        prior_results = [
+            {"_league": "eng.1", "date": "2098-12-01", "home": "Other A", "away": "Other B", "ft_home": "1", "ft_away": "0"},
+            {"_league": "eng.1", "date": "2098-12-02", "home": "Other C", "away": "Other D", "ft_home": "2", "ft_away": "1"},
+            {"_league": "eng.1", "date": "2098-12-03", "home": "Other E", "away": "Other F", "ft_home": "0", "ft_away": "0"}
+        ]
         with self.patch.object(app, "data_tree", return_value=([path], ["data/eng.1/results_2627.csv"])), \
              self.patch.object(app, "fetch_many", return_value=({path: [fixture]}, [])), \
              self.patch.object(app, "pending_leagues", return_value=set()), \
-             self.patch.object(app, "load_results_for_leagues", return_value=([], [])):
+             self.patch.object(app, "load_results_for_leagues", return_value=(prior_results, [])):
             first = app.fixtures("2099-01-01")
             second = app.fixtures("2099-01-01")
         self.assertEqual(len(first["fixtures"]), 1)
         self.assertEqual(len(second["fixtures"]), 1)
         self.assertEqual(first["fixtures"][0]["predictions"], second["fixtures"][0]["predictions"])
         self.assertEqual(self.prediction_count(), 1)
+
+    def test_fixture_endpoint_blocks_prediction_when_history_is_too_sparse(self):
+        path = "data/new.league/fixtures_2627.csv"
+        fixture = {"date": "2099-01-01", "time": "19:00", "home": "New Home", "away": "New Away"}
+        with self.patch.object(app, "data_tree", return_value=([path], [])), \
+             self.patch.object(app, "fetch_many", return_value=({path: [fixture]}, [])), \
+             self.patch.object(app, "pending_leagues", return_value=set()), \
+             self.patch.object(app, "load_results_for_leagues", return_value=([], [])):
+            response = app.fixtures("2099-01-01")
+        self.assertEqual(response["fixtures"], [])
+        self.assertEqual(response["excluded_quality_fixtures"], 1)
+        self.assertEqual(self.prediction_count(), 0)
 
     def test_fixture_endpoint_excludes_conflicts_without_saving_predictions(self):
         path = "data/bol.1/fixtures_2627.csv"
@@ -504,6 +521,33 @@ class PerformanceMetricsTests(unittest.TestCase):
         self.assertEqual(october["top1_accuracy"], 100.0)
         self.assertEqual(november["month"], "2026-11")
         self.assertEqual(november["outcome_accuracy"], 100.0)
+
+
+
+class PredictionQualityGateTests(unittest.TestCase):
+    def test_blocks_fixture_when_both_teams_and_league_have_no_useful_history(self):
+        quality = app.assess_prediction_quality({
+            "home_history_matches": 0, "away_history_matches": 0,
+            "league_matches_used": 2, "elo_matches_used": 2
+        })
+        self.assertFalse(quality["eligible"])
+        self.assertEqual(quality["status"], "insufficient")
+
+    def test_allows_limited_sample_but_labels_it_weak(self):
+        quality = app.assess_prediction_quality({
+            "home_history_matches": 1, "away_history_matches": 0,
+            "league_matches_used": 4, "elo_matches_used": 4
+        })
+        self.assertTrue(quality["eligible"])
+        self.assertEqual(quality["status"], "weak")
+
+    def test_marks_sufficient_history_as_good(self):
+        quality = app.assess_prediction_quality({
+            "home_history_matches": 6, "away_history_matches": 5,
+            "league_matches_used": 18, "elo_matches_used": 18
+        })
+        self.assertTrue(quality["eligible"])
+        self.assertEqual(quality["status"], "good")
 
 
 if __name__ == "__main__":

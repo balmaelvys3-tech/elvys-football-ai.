@@ -458,6 +458,34 @@ def score_distribution(lh, la):
     return matrix
 
 
+def assess_prediction_quality(sample):
+    """Classe la solidité de l'échantillon historique avant toute nouvelle prédiction."""
+    home_n = int(sample.get("home_history_matches") or 0)
+    away_n = int(sample.get("away_history_matches") or 0)
+    league_n = int(sample.get("league_matches_used") or 0)
+    elo_n = int(sample.get("elo_matches_used") or 0)
+    if home_n == 0 and away_n == 0 and league_n < 3:
+        return {
+            "status": "insufficient", "label": "Données insuffisantes",
+            "eligible": False, "home_history": home_n,
+            "away_history": away_n, "league_history": league_n,
+            "elo_history": elo_n,
+            "reason": "Aucun historique pour les deux équipes et moins de 3 résultats dans la compétition."
+        }
+    if home_n >= 5 and away_n >= 5 and league_n >= 10:
+        status, label = "good", "Historique solide"
+    elif home_n >= 2 and away_n >= 2 and league_n >= 5:
+        status, label = "limited", "Historique exploitable"
+    else:
+        status, label = "weak", "Historique faible"
+    return {
+        "status": status, "label": label, "eligible": True,
+        "home_history": home_n, "away_history": away_n,
+        "league_history": league_n, "elo_history": elo_n,
+        "reason": "Évaluation fondée sur les résultats antérieurs disponibles dans cette compétition."
+    }
+
+
 def make_prediction(results, home, away, match_date, league, fixture=None):
     home_hist = team_history(results, home, match_date, league)
     away_hist = team_history(results, away, match_date, league)
@@ -826,6 +854,7 @@ def fixtures(date: Optional[str] = Query(default=None)):
         now_utc = datetime.now(timezone.utc)
         out = []
 
+        quality_exclusions = []
         for fixture_index, row in enumerate(todays):
             if fixture_index in blocked_schedule_indexes:
                 continue
@@ -849,18 +878,35 @@ def fixtures(date: Optional[str] = Query(default=None)):
 
             league = row["_league"]
             fid = fixture_key(league, date, home_team, away_team)
-            prediction = make_prediction(
-                result_rows, home_team, away_team, date, league, fixture=row
-            )
-            save_prediction(fid, kickoff, league, home_team, away_team, prediction)
-
             with db() as conn:
                 saved = conn.execute(
                     "SELECT prediction_json,created_at FROM predictions WHERE fixture_id=?",
                     (fid,)
                 ).fetchone()
 
-            locked = json.loads(saved["prediction_json"])
+            # Un pronostic déjà verrouillé est toujours conservé et réutilisé.
+            if saved:
+                locked = json.loads(saved["prediction_json"])
+            else:
+                prediction = make_prediction(
+                    result_rows, home_team, away_team, date, league, fixture=row
+                )
+                quality = assess_prediction_quality(prediction.get("sample", {}))
+                prediction["data_quality"] = quality
+                if not quality["eligible"]:
+                    quality_exclusions.append({
+                        "league": league, "home": home_team, "away": away_team,
+                        "reason": quality["reason"], "quality": quality
+                    })
+                    continue
+                save_prediction(fid, kickoff, league, home_team, away_team, prediction)
+                with db() as conn:
+                    saved = conn.execute(
+                        "SELECT prediction_json,created_at FROM predictions WHERE fixture_id=?",
+                        (fid,)
+                    ).fetchone()
+                locked = json.loads(saved["prediction_json"])
+
             out.append({
                 "id": fid,
                 "time": kickoff,
@@ -875,6 +921,7 @@ def fixtures(date: Optional[str] = Query(default=None)):
                 "model": locked.get("model", "Version précédente"),
                 "locked_at": saved["created_at"],
                 "sample": locked.get("sample", {}),
+                "data_quality": locked.get("data_quality", assess_prediction_quality(locked.get("sample", {}))),
                 "markets": locked.get("markets", {}),
                 "context": locked.get("context", {})
             })
@@ -885,6 +932,8 @@ def fixtures(date: Optional[str] = Query(default=None)):
             "fixtures": out,
             "schedule_conflicts": schedule_conflicts,
             "excluded_schedule_conflict_fixtures": len(blocked_schedule_indexes),
+            "quality_exclusions": quality_exclusions,
+            "excluded_quality_fixtures": len(quality_exclusions),
             "notice": (
                 "Source: Open Matchday. Modèle V4 avec pondération temporelle, "
                 "moyennes de compétition et Elo. Les pronostics déjà enregistrés "

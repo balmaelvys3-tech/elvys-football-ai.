@@ -25,5 +25,9 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
+      - name: Check frontend JavaScript syntax
+        run: |
+          python -c "from pathlib import Path; import re; html=Path('static/index.html').read_text(encoding='utf-8'); match=re.search(r'<script>(.*?)</script>', html, re.S); assert match, 'script block missing'; Path('/tmp/elvys-v5.js').write_text(match.group(1), encoding='utf-8')"
+          node --check /tmp/elvys-v5.js
       - name: Run tests
         run: python -m unittest discover -s tests -v

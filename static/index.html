@@ -57,7 +57,7 @@ footer{color:var(--muted);text-align:center;padding:35px 15px;font-size:12px}
 </section>
 <section id="resultsPanel" class="hidden"><div class="toolbar"><input type="date" id="resultsDate"><button class="primary" onclick="loadResults()">Afficher les résultats</button></div><div class="notice">Résultats réels issus d’Open Matchday. Le score ELVYS est affiché uniquement lorsqu’un pronostic avait été enregistré avant le match. Aucun pronostic n’est recréé après le coup d’envoi.</div><div class="sectionhead"><h2>Résultats des rencontres</h2><span id="resultsCount" class="label">0 match</span></div><div id="resultsMatches" class="matches"><div class="empty">Choisis une date pour consulter les résultats.</div></div></section><section id="livePanel" class="hidden">
 <div class="toolbar"><button class="primary" onclick="loadLive()">Actualiser les scores</button><span class="label" id="liveUpdated">Actualisation automatique toutes les 30 secondes</span></div>
-<div class="notice">Les scores en direct proviennent des tableaux publics ESPN. Cette source est non officielle, sa couverture est partielle et elle peut ne pas afficher les championnats locaux ou toutes les compétitions d’Open Matchday.</div>
+<div class="notice">Les scores en direct proviennent des tableaux publics ESPN (ESPN Site API avec secours ESPN CDN). Cette source est non officielle, sa couverture est partielle et elle peut ne pas afficher les championnats locaux ou toutes les compétitions d’Open Matchday.</div>
 <div class="sectionhead"><h2>Rencontres en cours</h2><span id="liveCount" class="label">0 match</span></div>
 <div id="liveMatches" class="matches"><div class="empty">Chargement des scores en direct…</div></div>
 </section>

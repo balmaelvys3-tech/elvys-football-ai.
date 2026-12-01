@@ -65,3 +65,35 @@ Open Matchday est la source de résultats/calendrier et de statistiques historiq
 - Les résultats historiques ne doivent jamais créer une nouvelle prédiction.
 - Les probabilités des marchés dérivés doivent rester cohérentes.
 - La branche de travail V5 ne doit pas modifier `main`, `sauvegarde-v4` ni les paramètres de déploiement Render.
+
+
+## Audit des fournisseurs gratuits — 1er décembre 2026
+
+Objectif : trouver une source d'absences (blessures/suspensions) et de compositions qui soit gratuite, suffisamment large pour les compétitions déjà suivies par ELVYS, documentée et utilisable sans scraping interdit.
+
+Résultat de l'audit des offres publiques consultées :
+
+- **football-data.org** : offre gratuite permanente annoncée pour 12 compétitions, avec calendrier, scores et classements. Les données de composition et buteurs sont dans une offre payante « Free + Deep Data » affichée à 29 €/mois ; aucune couverture gratuite générale des blessures/suspensions n'a été confirmée. Ce fournisseur ne remplace donc pas Open Matchday pour la couverture mondiale et n'apporte pas gratuitement le flux d'absences recherché.
+- **Sportmonks** : l'offre gratuite est limitée à la Danish Superliga et à la Scottish Premiership. Les fonctions blessures/suspensions et compositions sont annoncées dans la gamme de données, mais l'offre gratuite ne couvre que ces deux compétitions. Inadapté comme source globale pour ELVYS.
+- **API-Football / API-Sports** : la documentation décrit bien des endpoints blessures/suspensions et compositions, mais le compte/API précédemment utilisé par le projet a été suspendu. Aucun nouvel accès gratuit fiable et opérationnel n'a été validé pour ce projet ; ne pas intégrer sans compte fonctionnel et conditions confirmées.
+- **Forebet et BettingClosed** : leurs conditions/disclaimers restreignent la reproduction ou la réutilisation de leur contenu sans autorisation écrite. Pas de scraping ni de copie de leurs pronostics.
+- **FootballPredictions.net** : aucun flux/API public officiellement documenté et autorisé n'a été validé pendant cet audit. Ne pas prétendre que le site est intégré.
+
+Conclusion : **aucun fournisseur examiné ne satisfait actuellement les trois exigences à la fois : gratuit, couverture assez large, et absences/compositions documentées**. Il est plus fiable de conserver ces facteurs comme « non vérifiés » que d'ajouter une source étroite ou de fabriquer des données.
+
+### Conditions avant toute future intégration
+
+1. Confirmer l'existence d'un plan réellement gratuit et ses limites de compétitions/appels.
+2. Confirmer explicitement les champs blessures, suspensions et compositions dans ce plan.
+3. Vérifier les conditions d'utilisation, l'attribution requise et les droits d'usage dans ELVYS.
+4. Tester la couverture réelle des compétitions suivies par Open Matchday.
+5. Enregistrer la date de mise à jour et la provenance de chaque absence ; distinguer « absent confirmé », « incertain » et « information inconnue ».
+6. Ne jamais réduire ou augmenter les buts attendus sur la base d'une absence non confirmée.
+
+Références publiques consultées :
+- https://www.football-data.org/coverage
+- https://www.football-data.org/pricing
+- https://www.sportmonks.com/football-api/free-plan/
+- https://www.api-football.com/documentation-v3
+- https://www.forebet.com/en/terms-of-use
+- https://www.bettingclosed.com/disclaimer

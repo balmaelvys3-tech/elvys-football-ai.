@@ -9,6 +9,7 @@ on:
       - feature-v5-context-analysis
       - feature-v5-league-performance
       - feature-v5-probability-calibration
+      - feature-v5-monthly-performance
       - feature-v5-weather-context
       - develop-v5
   workflow_dispatch:

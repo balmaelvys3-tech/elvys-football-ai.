@@ -1198,6 +1198,74 @@ def performance_calibration():
     return {"outcomes": output, "matches_settled": len(rows),
             "note": "Chaque classe 1X2 est évaluée séparément. Les petits effectifs restent incertains."}
 
+
+@app.get("/api/performance/monthly")
+def performance_monthly():
+    """Tendance mensuelle des performances, avec couverture indépendante."""
+    with db() as conn:
+        rows = conn.execute("""
+            SELECT kickoff,prediction_json,home_goals,away_goals
+            FROM predictions WHERE settled=1
+        """).fetchall()
+    groups = {}
+    for row in rows:
+        try:
+            month = datetime.strptime((row["kickoff"] or "")[:7], "%Y-%m").strftime("%Y-%m")
+        except (TypeError, ValueError):
+            continue
+        item = groups.setdefault(month, {
+            "month": month, "matches_settled": 0,
+            "top1_evaluated": 0, "top1_hits": 0,
+            "top5_evaluated": 0, "top5_hits": 0,
+            "outcome_evaluated": 0, "outcome_hits": 0
+        })
+        item["matches_settled"] += 1
+        try:
+            pred = json.loads(row["prediction_json"] or "{}")
+        except (TypeError, ValueError):
+            pred = {}
+        actual_h, actual_a = row["home_goals"], row["away_goals"]
+        actual_score = str(actual_h) + "-" + str(actual_a)
+        top = pred.get("top_scores", [])
+        if isinstance(top, list) and top and isinstance(top[0], dict) and isinstance(top[0].get("score"), str):
+            item["top1_evaluated"] += 1
+            item["top1_hits"] += int(top[0]["score"] == actual_score)
+        distribution = pred.get("distribution", [])
+        valid = []
+        if isinstance(distribution, list):
+            for score in distribution:
+                if not isinstance(score, dict) or not isinstance(score.get("score"), str):
+                    continue
+                try:
+                    probability = float(score.get("probability"))
+                except (TypeError, ValueError):
+                    continue
+                if math.isfinite(probability) and 0 <= probability <= 100:
+                    valid.append((score["score"], probability))
+        ranked = sorted(valid, key=lambda pair: pair[1], reverse=True)
+        if len(ranked) >= 5:
+            item["top5_evaluated"] += 1
+            item["top5_hits"] += int(actual_score in {pair[0] for pair in ranked[:5]})
+        outcomes = pred.get("outcomes", {})
+        if isinstance(outcomes, dict):
+            try:
+                probs = [float(outcomes[key]) for key in ("home_win", "draw", "away_win")]
+            except (KeyError, TypeError, ValueError):
+                probs = []
+            if len(probs) == 3 and all(math.isfinite(value) and 0 <= value <= 100 for value in probs):
+                actual = 0 if actual_h > actual_a else 2 if actual_h < actual_a else 1
+                item["outcome_evaluated"] += 1
+                item["outcome_hits"] += int(max(range(3), key=lambda index: probs[index]) == actual)
+    output = []
+    for item in groups.values():
+        for market in ("top1", "top5", "outcome"):
+            count = item[market + "_evaluated"]
+            hits = item[market + "_hits"]
+            item[market + "_accuracy"] = round(100 * hits / count, 2) if count else None
+        output.append(item)
+    output.sort(key=lambda item: item["month"])
+    return {"months": output, "count": len(output)}
+
 @app.post("/api/settle")
 def settle():
     try:

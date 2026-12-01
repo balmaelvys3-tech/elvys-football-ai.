@@ -108,8 +108,8 @@ class FrontendContractTests(unittest.TestCase):
             'id="resultsPanel"', 'id="resultsDate"', 'id="resultsMatches"',
             'id="livePanel"', 'id="liveMatches"', "/api/results?date=",
             'id="performanceDetails"', 'id="top5Hit"', 'id="outcomeHit"',
-            'id="scoreLogLoss"', 'id="outcomeBrier"', 'id="performanceCoverage"', 'id="leaguePerformance"', 'id="probabilityCalibration"',
-            "function metricValue", "function loadPerformance", "function loadLeaguePerformance", "function loadProbabilityCalibration",
+            'id="scoreLogLoss"', 'id="outcomeBrier"', 'id="performanceCoverage"', 'id="leaguePerformance"', 'id="probabilityCalibration"', 'id="monthlyPerformance"',
+            "function metricValue", "function loadPerformance", "function loadLeaguePerformance", "function loadProbabilityCalibration", "function loadMonthlyPerformance",
             "function resultCard", "function loadResults"
         ):
             with self.subTest(expected=expected):
@@ -397,6 +397,36 @@ class PerformanceMetricsTests(unittest.TestCase):
         self.assertEqual(draw_bucket["observed_rate"], 100.0)
         away_bucket = next(x for x in result["outcomes"]["away_win"] if x["range"] == "70-80%")
         self.assertEqual(away_bucket["observed_rate"], 100.0)
+
+    def test_monthly_performance_groups_results_and_keeps_separate_denominators(self):
+        with app.db() as conn:
+            records = [
+                ("month-a", "2026-10-02T12:00:00Z", {"top_scores":[{"score":"2-0"}],
+                 "distribution":[{"score":f"{h}-{a}","probability":100-h-a}
+                    for h in range(3) for a in range(3)],
+                 "outcomes":{"home_win":70,"draw":20,"away_win":10}}, 2, 0),
+                ("month-b", "2026-10-03T12:00:00Z", {"top_scores":[], "distribution":[], "outcomes":{}}, 1, 1),
+                ("month-c", "2026-11-02T12:00:00Z", {"top_scores":[{"score":"0-1"}],
+                 "distribution":[{"score":f"{h}-{a}","probability":100-h-a}
+                    for h in range(3) for a in range(3)],
+                 "outcomes":{"home_win":10,"draw":20,"away_win":70}}, 0, 1)
+            ]
+            for fixture, kickoff, prediction, hg, ag in records:
+                conn.execute("""
+                    INSERT INTO predictions (fixture_id,kickoff,league,home,away,prediction_json,
+                        created_at,home_goals,away_goals,settled)
+                    VALUES (?,?,?,?,?,?,?,?,?,1)
+                """, (fixture, kickoff, "monthly.league", "Home", "Away",
+                      json.dumps(prediction), "2026-12-01T10:00:00Z", hg, ag))
+        result = app.performance_monthly()
+        self.assertEqual(result["count"], 2)
+        october, november = result["months"]
+        self.assertEqual(october["month"], "2026-10")
+        self.assertEqual(october["matches_settled"], 2)
+        self.assertEqual(october["top1_evaluated"], 1)
+        self.assertEqual(october["top1_accuracy"], 100.0)
+        self.assertEqual(november["month"], "2026-11")
+        self.assertEqual(november["outcome_accuracy"], 100.0)
 
 
 if __name__ == "__main__":

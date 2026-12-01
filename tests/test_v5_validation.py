@@ -270,16 +270,33 @@ class V5ApiRegressionTests(unittest.TestCase):
     def test_fixture_prediction_is_saved_and_reused(self):
         path = "data/eng.1/fixtures_2627.csv"
         fixture = {"date": "2099-01-01", "time": "18:00", "home": "Arsenal", "away": "Chelsea"}
+        prior_results = [
+            {"_league": "eng.1", "date": "2098-12-01", "home": "Other A", "away": "Other B", "ft_home": "1", "ft_away": "0"},
+            {"_league": "eng.1", "date": "2098-12-02", "home": "Other C", "away": "Other D", "ft_home": "2", "ft_away": "1"},
+            {"_league": "eng.1", "date": "2098-12-03", "home": "Other E", "away": "Other F", "ft_home": "0", "ft_away": "0"}
+        ]
         with self.patch.object(app, "data_tree", return_value=([path], ["data/eng.1/results_2627.csv"])), \
              self.patch.object(app, "fetch_many", return_value=({path: [fixture]}, [])), \
              self.patch.object(app, "pending_leagues", return_value=set()), \
-             self.patch.object(app, "load_results_for_leagues", return_value=([], [])):
+             self.patch.object(app, "load_results_for_leagues", return_value=(prior_results, [])):
             first = app.fixtures("2099-01-01")
             second = app.fixtures("2099-01-01")
         self.assertEqual(len(first["fixtures"]), 1)
         self.assertEqual(len(second["fixtures"]), 1)
         self.assertEqual(first["fixtures"][0]["predictions"], second["fixtures"][0]["predictions"])
         self.assertEqual(self.prediction_count(), 1)
+
+    def test_fixture_endpoint_blocks_prediction_when_history_is_too_sparse(self):
+        path = "data/new.league/fixtures_2627.csv"
+        fixture = {"date": "2099-01-01", "time": "19:00", "home": "New Home", "away": "New Away"}
+        with self.patch.object(app, "data_tree", return_value=([path], [])), \
+             self.patch.object(app, "fetch_many", return_value=({path: [fixture]}, [])), \
+             self.patch.object(app, "pending_leagues", return_value=set()), \
+             self.patch.object(app, "load_results_for_leagues", return_value=([], [])):
+            response = app.fixtures("2099-01-01")
+        self.assertEqual(response["fixtures"], [])
+        self.assertEqual(response["excluded_quality_fixtures"], 1)
+        self.assertEqual(self.prediction_count(), 0)
 
     def test_fixture_endpoint_excludes_conflicts_without_saving_predictions(self):
         path = "data/bol.1/fixtures_2627.csv"

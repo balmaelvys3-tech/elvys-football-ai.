@@ -5,6 +5,8 @@ on:
     branches:
       - test-v5-validation
       - feature-v5-markets
+      - develop-v5
+  workflow_dispatch:
   pull_request:
     branches:
       - develop-v5

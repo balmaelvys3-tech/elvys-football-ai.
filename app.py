@@ -943,76 +943,126 @@ def performance():
 
     exact_top1 = 0
     exact_top5 = 0
+    top1_evaluated = 0
+    top5_evaluated = 0
     score_log_losses = []
+    score_distribution_evaluated = 0
     outcome_brier_scores = []
+    outcome_evaluated = 0
     outcome_hits = 0
 
     for row in rows:
-        pred = json.loads(row["prediction_json"])
+        try:
+            pred = json.loads(row["prediction_json"] or "{}")
+        except (TypeError, ValueError):
+            pred = {}
         actual_h, actual_a = row["home_goals"], row["away_goals"]
         actual_score = f"{actual_h}-{actual_a}"
+
         top_scores = pred.get("top_scores", [])
-        if top_scores and top_scores[0].get("score") == actual_score:
-            exact_top1 += 1
+        if (
+            isinstance(top_scores, list)
+            and top_scores
+            and isinstance(top_scores[0], dict)
+            and isinstance(top_scores[0].get("score"), str)
+        ):
+            top1_evaluated += 1
+            if top_scores[0]["score"] == actual_score:
+                exact_top1 += 1
+
         distribution = pred.get("distribution", [])
+        valid_distribution = []
+        if isinstance(distribution, list):
+            for item in distribution:
+                if not isinstance(item, dict) or not isinstance(item.get("score"), str):
+                    continue
+                try:
+                    probability = float(item.get("probability"))
+                except (TypeError, ValueError):
+                    continue
+                if math.isfinite(probability) and 0 <= probability <= 100:
+                    valid_distribution.append({
+                        "score": item["score"],
+                        "probability": probability
+                    })
+
         # Le score exact principal reste unique dans l'interface. Pour évaluer
         # le top 5, on classe la distribution complète sans afficher cinq picks.
         ranked_distribution = sorted(
-            (
-                item for item in distribution
-                if isinstance(item, dict)
-                and isinstance(item.get("score"), str)
-            ),
-            key=lambda item: float(item.get("probability", 0) or 0),
+            valid_distribution,
+            key=lambda item: item["probability"],
             reverse=True
         )
-        if any(x.get("score") == actual_score for x in ranked_distribution[:5]):
-            exact_top5 += 1
+        if len(ranked_distribution) >= 5:
+            top5_evaluated += 1
+            if any(x["score"] == actual_score for x in ranked_distribution[:5]):
+                exact_top5 += 1
 
         actual_probability = next(
-            (x.get("probability", 0) for x in distribution
-             if x.get("score") == actual_score),
-            0
+            (x["probability"] for x in valid_distribution
+             if x["score"] == actual_score),
+            None
         )
-        score_log_losses.append(-math.log(max(0.0001, actual_probability / 100.0)))
+        if actual_probability is not None:
+            score_distribution_evaluated += 1
+            score_log_losses.append(
+                -math.log(max(0.0001, actual_probability / 100.0))
+            )
 
         outcomes = pred.get("outcomes", {})
-        actual_outcome = (
-            "home_win" if actual_h > actual_a
-            else "away_win" if actual_h < actual_a
-            else "draw"
-        )
-        predicted_outcome = max(
-            ("home_win", "draw", "away_win"),
-            key=lambda k: outcomes.get(k, 0)
-        ) if outcomes else None
-        if predicted_outcome == actual_outcome:
-            outcome_hits += 1
+        if isinstance(outcomes, dict):
+            try:
+                outcome_probabilities = {
+                    key: float(outcomes[key])
+                    for key in ("home_win", "draw", "away_win")
+                }
+            except (KeyError, TypeError, ValueError):
+                outcome_probabilities = {}
+            if (
+                len(outcome_probabilities) == 3
+                and all(math.isfinite(value) and 0 <= value <= 100
+                        for value in outcome_probabilities.values())
+            ):
+                actual_outcome = (
+                    "home_win" if actual_h > actual_a
+                    else "away_win" if actual_h < actual_a
+                    else "draw"
+                )
+                predicted_outcome = max(
+                    ("home_win", "draw", "away_win"),
+                    key=lambda key: outcome_probabilities[key]
+                )
+                outcome_evaluated += 1
+                if predicted_outcome == actual_outcome:
+                    outcome_hits += 1
 
-        if outcomes:
-            target = {
-                "home_win": 1.0 if actual_outcome == "home_win" else 0.0,
-                "draw": 1.0 if actual_outcome == "draw" else 0.0,
-                "away_win": 1.0 if actual_outcome == "away_win" else 0.0
-            }
-            brier = sum(
-                (outcomes.get(k, 0) / 100.0 - target[k]) ** 2
-                for k in ("home_win", "draw", "away_win")
-            )
-            outcome_brier_scores.append(brier)
+                target = {
+                    "home_win": 1.0 if actual_outcome == "home_win" else 0.0,
+                    "draw": 1.0 if actual_outcome == "draw" else 0.0,
+                    "away_win": 1.0 if actual_outcome == "away_win" else 0.0
+                }
+                brier = sum(
+                    (outcome_probabilities[key] / 100.0 - target[key]) ** 2
+                    for key in ("home_win", "draw", "away_win")
+                )
+                outcome_brier_scores.append(brier)
 
     n = len(rows)
     return {
         "predictions_saved": total,
         "predictions_pending": pending,
         "matches_settled": n,
+        "top1_evaluated": top1_evaluated,
         "top1_exact_hits": exact_top1,
-        "top1_exact_rate": round(100 * exact_top1 / n, 2) if n else None,
+        "top1_exact_rate": round(100 * exact_top1 / top1_evaluated, 2) if top1_evaluated else None,
+        "top5_evaluated": top5_evaluated,
         "top5_exact_hits": exact_top5,
-        "top5_exact_rate": round(100 * exact_top5 / n, 2) if n else None,
-        "outcome_accuracy": round(100 * outcome_hits / n, 2) if n else None,
-        "mean_exact_score_log_loss": round(mean(score_log_losses, 0), 4) if n else None,
-        "outcome_brier_score": round(mean(outcome_brier_scores, 0), 4) if n else None,
+        "top5_exact_rate": round(100 * exact_top5 / top5_evaluated, 2) if top5_evaluated else None,
+        "score_distribution_evaluated": score_distribution_evaluated,
+        "outcome_evaluated": outcome_evaluated,
+        "outcome_accuracy": round(100 * outcome_hits / outcome_evaluated, 2) if outcome_evaluated else None,
+        "mean_exact_score_log_loss": round(mean(score_log_losses, 0), 4) if score_distribution_evaluated else None,
+        "outcome_brier_score": round(mean(outcome_brier_scores, 0), 4) if outcome_evaluated else None,
         "warning": (
             "Échantillon encore insuffisant : attendre davantage de matchs réglés."
             if n < 100

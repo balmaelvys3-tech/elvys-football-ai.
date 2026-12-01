@@ -589,13 +589,30 @@ def status():
 
 @app.get("/api/data-quality")
 def data_quality():
-    """Audit de qualité des CSV source, sans modifier les données ni les pronostics."""
+    """Audit structurel et couverture réelle des statistiques disponibles par compétition."""
     try:
         fixture_paths, result_paths = data_tree()
         fixture_map, fixture_errors = fetch_many(fixture_paths)
         result_map, result_errors = fetch_many(result_paths)
     except Exception as exc:
         raise HTTPException(status_code=503, detail="Audit des sources indisponible.") from exc
+
+    metric_fields = {
+        "results_with_ht_scores": ("ht_home", "ht_away"),
+        "results_with_cards": ("home_yellow", "away_yellow", "home_red", "away_red"),
+        "results_with_corners": ("home_corners", "away_corners"),
+        "results_with_shots": ("home_shots", "away_shots"),
+        "results_with_shots_on_target": ("home_target", "away_target")
+    }
+
+    def present_nonnegative(row, field):
+        try:
+            return int(row.get(field, "")) >= 0
+        except (TypeError, ValueError):
+            return False
+
+    def coverage(count, total):
+        return round(count / total * 100.0, 1) if total else None
 
     competitions = {}
     def stats_for(path):
@@ -605,6 +622,7 @@ def data_quality():
             "fixtures_missing_teams": 0, "fixtures_missing_dates": 0,
             "results_missing_dates": 0, "results_invalid_scores": 0,
             "duplicate_fixtures": 0, "duplicate_results": 0,
+            **{key: 0 for key in metric_fields},
             "first_date": None, "last_date": None,
             "_fixture_keys": set(), "_result_keys": set()
         })
@@ -640,22 +658,43 @@ def data_quality():
                 item["last_date"] = max(item["last_date"], day) if item["last_date"] else day
             if valid_score(row) is None:
                 item["results_invalid_scores"] += 1
+            for metric, fields in metric_fields.items():
+                if all(present_nonnegative(row, field) for field in fields):
+                    item[metric] += 1
             key = (day, normalize_name(row.get("home")), normalize_name(row.get("away")))
             if key in item["_result_keys"]:
                 item["duplicate_results"] += 1
             item["_result_keys"].add(key)
 
     output = []
-    totals = {"fixtures": 0, "results": 0, "fixtures_missing_teams": 0,
-              "fixtures_missing_dates": 0, "results_missing_dates": 0,
-              "results_invalid_scores": 0, "duplicate_fixtures": 0, "duplicate_results": 0}
+    total_keys = ["fixtures", "results", "fixtures_missing_teams",
+                  "fixtures_missing_dates", "results_missing_dates",
+                  "results_invalid_scores", "duplicate_fixtures", "duplicate_results",
+                  *metric_fields.keys()]
+    totals = {key: 0 for key in total_keys}
     for item in competitions.values():
         item.pop("_fixture_keys", None)
         item.pop("_result_keys", None)
-        for key in totals:
+        for key in total_keys:
             totals[key] += item[key]
+        item["coverage"] = {
+            metric: coverage(item[key], item["results"])
+            for metric, key in (("half_time", "results_with_ht_scores"),
+                                ("cards", "results_with_cards"),
+                                ("corners", "results_with_corners"),
+                                ("shots", "results_with_shots"),
+                                ("shots_on_target", "results_with_shots_on_target"))
+        }
         output.append(item)
     output.sort(key=lambda item: item["competition"])
+    global_coverage = {
+        metric: coverage(totals[key], totals["results"])
+        for metric, key in (("half_time", "results_with_ht_scores"),
+                            ("cards", "results_with_cards"),
+                            ("corners", "results_with_corners"),
+                            ("shots", "results_with_shots"),
+                            ("shots_on_target", "results_with_shots_on_target"))
+    }
     warnings = fixture_errors + result_errors
     return {
         "provider": "Open Matchday", "season": SEASON_CODE,
@@ -663,9 +702,9 @@ def data_quality():
         "fixture_files_scanned": len(fixture_map),
         "result_files_scanned": len(result_map),
         "files_with_errors": len(warnings),
-        "totals": totals, "competitions": output,
+        "totals": totals, "coverage": global_coverage, "competitions": output,
         "warnings": warnings[:8],
-        "note": "Audit structurel des CSV téléchargés. Une anomalie ne prouve pas qu’un match est faux ; elle signale une donnée à contrôler."
+        "note": "La couverture indique la part des résultats avec tous les champs requis renseignés. Une valeur absente n’est jamais considérée comme zéro ; la couverture varie selon la compétition."
     }
 
 @app.get("/api/competitions")

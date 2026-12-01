@@ -1025,99 +1025,142 @@ def historical_results(date: Optional[str] = Query(default=None)):
             status_code=502,
             detail=f"Impossible de récupérer les résultats : {str(exc)[:180]}"
         ) 
-# Source publique non officielle ESPN. Pas de clé API, mais aucune garantie de disponibilité/couverture.
+# ESPN public site API (non officielle). Couverture variable selon les compétitions.
 LIVE_LEAGUES = {
-    "eng.1": "Angleterre · Premier League",
-    "eng.2": "Angleterre · Championship",
-    "esp.1": "Espagne · La Liga",
-    "ger.1": "Allemagne · Bundesliga",
-    "ita.1": "Italie · Serie A",
-    "fra.1": "France · Ligue 1",
-    "uefa.champions": "UEFA · Ligue des champions",
-    "uefa.europa": "UEFA · Ligue Europa",
-    "por.1": "Portugal · Primeira Liga",
-    "ned.1": "Pays-Bas · Eredivisie",
-    "usa.1": "États-Unis · MLS",
-    "bra.1": "Brésil · Serie A",
-    "mex.1": "Mexique · Liga MX",
-    "arg.1": "Argentine · Liga Profesional",
-    "sco.1": "Écosse · Premiership",
+    "eng.1": "Angleterre · Premier League", "eng.2": "Angleterre · Championship",
+    "eng.3": "Angleterre · League One", "eng.4": "Angleterre · League Two",
+    "esp.1": "Espagne · La Liga", "esp.2": "Espagne · Segunda División",
+    "ger.1": "Allemagne · Bundesliga", "ger.2": "Allemagne · 2. Bundesliga",
+    "ita.1": "Italie · Serie A", "ita.2": "Italie · Serie B",
+    "fra.1": "France · Ligue 1", "fra.2": "France · Ligue 2",
+    "uefa.champions": "UEFA · Ligue des champions", "uefa.europa": "UEFA · Ligue Europa",
+    "uefa.europa.conf": "UEFA · Ligue Conférence", "por.1": "Portugal · Primeira Liga",
+    "ned.1": "Pays-Bas · Eredivisie", "bel.1": "Belgique · Pro League",
+    "tur.1": "Turquie · Süper Lig", "usa.1": "États-Unis · MLS",
+    "bra.1": "Brésil · Serie A", "mex.1": "Mexique · Liga MX",
+    "arg.1": "Argentine · Liga Profesional", "sco.1": "Écosse · Premiership",
+    "ksa.1": "Arabie saoudite · Pro League", "rsa.1": "Afrique du Sud · Premier League",
     "caf.nations": "Afrique · Coupe d'Afrique des Nations",
     "caf.nations_qual": "Afrique · Qualifications CAN",
     "caf.champions": "Afrique · Ligue des champions CAF",
     "caf.confed": "Afrique · Coupe de la Confédération CAF",
-    "rsa.1": "Afrique du Sud · Premier League",
-
-
+    "fifa.world": "FIFA · Coupe du monde", "fifa.friendly": "International · Matchs amicaux",
 }
 _live_cache = {"at": 0.0, "payload": None}
 _live_lock = threading.Lock()
+
+
+def _espn_event_status(event):
+    competition = (event.get("competitions") or [{}])[0]
+    return event.get("status") or competition.get("status") or {}
+
+
+def _is_espn_event_live(event):
+    status = _espn_event_status(event)
+    kind = status.get("type") or {}
+    state = str(kind.get("state") or "").strip().lower()
+    name = str(kind.get("name") or "").strip().upper()
+    return state in {"in", "live", "in_progress"} or name in {
+        "STATUS_IN_PROGRESS", "STATUS_HALFTIME", "STATUS_END_PERIOD"
+    }
+
+
+def _parse_espn_live_events(payload, league_name, source):
+    games = []
+    for event in payload.get("events") or []:
+        if not _is_espn_event_live(event):
+            continue
+        competition = (event.get("competitions") or [{}])[0]
+        competitors = competition.get("competitors") or []
+        home = next((x for x in competitors if x.get("homeAway") == "home"), {})
+        away = next((x for x in competitors if x.get("homeAway") == "away"), {})
+        home_team = (home.get("team") or {}).get("displayName")
+        away_team = (away.get("team") or {}).get("displayName")
+        if not home_team or not away_team:
+            continue
+        status = _espn_event_status(event)
+        kind = status.get("type") or {}
+        games.append({
+            "id": str(event.get("id") or ""), "league": league_name,
+            "home": home_team, "away": away_team,
+            "home_score": home.get("score", "—"), "away_score": away.get("score", "—"),
+            "minute": status.get("displayClock") or (
+                f"Période {kind.get('period')}" if kind.get("period") else "En cours"
+            ),
+            "status": kind.get("detail") or kind.get("shortDetail") or kind.get("name") or "Match en cours",
+            "detail": kind.get("detail") or kind.get("shortDetail") or "Score fourni par ESPN",
+            "date": event.get("date"), "source": source,
+        })
+    return games
+
 
 @app.get("/api/live")
 def live_matches():
     now = time.time()
     with _live_lock:
-        if _live_cache["payload"] is not None and now - _live_cache["at"] < 30:
+        if _live_cache["payload"] is not None and now - _live_cache["at"] < 20:
             return _live_cache["payload"]
 
-    games = []
-    errors = []
+    games, errors = [], []
+    successful_scoreboards = 0
     headers = {"User-Agent": "Mozilla/5.0 (compatible; ELVYS-FOOTBALL-AI/1.0)"}
 
     def fetch_scoreboard(item):
         slug, league_name = item
-        url = f"https://site.api.espn.com/apis/site/v2/sports/soccer/{slug}/scoreboard"
-        response = requests.get(url, timeout=12, headers=headers)
-        response.raise_for_status()
-        return slug, league_name, response.json()
+        primary = f"https://site.api.espn.com/apis/site/v2/sports/soccer/{slug}/scoreboard"
+        fallback = f"https://cdn.espn.com/core/soccer/scoreboard?xhr=1&league={slug}"
+        first_error = None
+        try:
+            response = requests.get(primary, timeout=8, headers=headers)
+            response.raise_for_status()
+            payload = response.json()
+            if payload.get("events"):
+                return slug, league_name, payload, "ESPN Site API"
+        except Exception as exc:
+            first_error = str(exc)[:100]
+        try:
+            response = requests.get(fallback, timeout=8, headers=headers)
+            response.raise_for_status()
+            payload = response.json()
+            if not payload.get("events") and isinstance(payload.get("content"), dict):
+                payload = payload["content"]
+            return slug, league_name, payload, "ESPN CDN"
+        except Exception as exc:
+            message = str(exc)[:100]
+            if first_error:
+                message = f"Site API: {first_error}; CDN: {message}"
+            raise RuntimeError(message)
 
-    with ThreadPoolExecutor(max_workers=8) as pool:
+    with ThreadPoolExecutor(max_workers=12) as pool:
         futures = {pool.submit(fetch_scoreboard, item): item for item in LIVE_LEAGUES.items()}
         for future in as_completed(futures):
             slug, league_name = futures[future]
             try:
-                _, _, payload = future.result()
-                for event in payload.get("events", []):
-                    status = event.get("status", {}).get("type", {})
-                    state = str(status.get("state", "")).lower()
-                    if state != "in":
-                        continue
-                    competition = (event.get("competitions") or [{}])[0]
-                    competitors = competition.get("competitors") or []
-                    home = next((x for x in competitors if x.get("homeAway") == "home"), {})
-                    away = next((x for x in competitors if x.get("homeAway") == "away"), {})
-                    home_team = (home.get("team") or {}).get("displayName", "Domicile")
-                    away_team = (away.get("team") or {}).get("displayName", "Extérieur")
-                    clock = status.get("displayClock") or ""
-                    period = status.get("period")
-                    detail = status.get("detail") or status.get("shortDetail") or "Match en cours"
-                    games.append({
-                        "id": str(event.get("id", "")),
-                        "league": league_name,
-                        "home": home_team,
-                        "away": away_team,
-                        "home_score": home.get("score", "—"),
-                        "away_score": away.get("score", "—"),
-                        "minute": clock or (f"Période {period}" if period else "En cours"),
-                        "status": detail,
-                        "detail": detail,
-                        "date": event.get("date")
-                    })
+                _, _, payload, source = future.result()
+                successful_scoreboards += 1
+                games.extend(_parse_espn_live_events(payload, league_name, source))
             except Exception as exc:
-                errors.append(f"{slug}: {str(exc)[:100]}")
+                errors.append(f"{slug}: {str(exc)[:180]}")
 
-    games.sort(key=lambda x: x.get("date") or "")
+    unique = {}
+    for game in games:
+        key = game["id"] or (normalize_name(game["home"]), normalize_name(game["away"]), game.get("date"))
+        unique[key] = game
+    games = sorted(unique.values(), key=lambda x: x.get("date") or "")
     result = {
-        "provider": "ESPN public scoreboard (non officiel)",
-        "matches": games,
-        "count": len(games),
+        "provider": "ESPN Site API + CDN (sources publiques non officielles)",
+        "matches": games, "count": len(games),
         "checked_at": datetime.now(timezone.utc).isoformat(),
-        "warning": "Couverture partielle : les championnats non listés ou non suivis par ESPN peuvent manquer.",
-        "source_errors": errors[:5]
+        "competitions_checked": len(LIVE_LEAGUES),
+        "successful_scoreboards": successful_scoreboards,
+        "warning": "La couverture ESPN reste partielle. Un match du calendrier peut ne pas être couvert par ESPN ou ne pas encore être marqué en direct par la source.",
+        "source_errors": errors[:8],
     }
-    with _live_lock:
-        _live_cache["at"] = time.time()
-        _live_cache["payload"] = result
+    # Une panne générale ne doit pas être mise en cache comme un tableau vide.
+    if successful_scoreboards:
+        with _live_lock:
+            _live_cache["at"] = time.time()
+            _live_cache["payload"] = result
     return result
 
 @app.get("/api/performance")

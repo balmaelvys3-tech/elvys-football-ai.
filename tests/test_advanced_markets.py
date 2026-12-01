@@ -1,5 +1,6 @@
 import unittest
 
+import app
 from advanced_markets import derive_advanced_markets
 
 
@@ -71,6 +72,17 @@ class AdvancedHistoricalMarketsTests(unittest.TestCase):
         self.assertAlmostEqual(result["available"]["corners"]["expected_total"], 9.5)
         self.assertEqual(result["samples"]["cards"]["home_samples"], 6)
         self.assertEqual(result["samples"]["cards"]["away_samples"], 6)
+
+
+    def test_prediction_api_payload_includes_available_advanced_markets(self):
+        prediction = app.make_prediction(
+            self.rows, "Home FC", "Away FC", "2026-12-01", "test.league"
+        )
+        available = prediction["markets"]["available"]
+        self.assertIn("ht_ft", available)
+        self.assertIn("cards", available)
+        self.assertIn("corners", available)
+        self.assertIn("Buteurs", prediction["markets"]["unavailable"])
 
     def test_markets_remain_unavailable_when_samples_are_insufficient(self):
         result = derive_advanced_markets(

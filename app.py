@@ -241,7 +241,7 @@ def estimate_rates(home_history, away_history):
         "away_history_matches": len(away_history),
         "home_split_matches": len(home_split),
         "away_split_matches": len(away_split),
-        "league_scope": league,
+        "league_scope": "same_competition",
         "method": "Poisson indépendant ajusté aux derniers résultats de la même compétition"
     }
 

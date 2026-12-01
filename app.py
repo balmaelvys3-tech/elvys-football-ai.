@@ -17,6 +17,7 @@ import requests
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import HTMLResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
+from markets import derive_markets
 
 APP_TITLE = "ELVYS FOOTBALL AI"
 APP_VERSION = "5.0.0"
@@ -413,8 +414,7 @@ def make_prediction(results, home, away, match_date, league):
 
     return {
         "top_scores": [
-            {"score": x["score"], "probability": round(x["probability"], 2)}
-            for x in dist[:5]
+            {"score": dist[0]["score"], "probability": round(dist[0]["probability"], 2)}
         ],
         "distribution": dist,
         "expected_goals": {"home": lh, "away": la},
@@ -424,6 +424,7 @@ def make_prediction(results, home, away, match_date, league):
             "away_win": round(away_win, 2)
         },
         "sample": sample,
+        "markets": derive_markets(dist),
         "model": "ELVYS Poisson-Elo V4.0 — Open Matchday"
     }
 
@@ -540,13 +541,27 @@ def status():
             "FootballPredictions.net": "not_connected",
             "BettingClosed": "not_connected"
         },
-        "model": "ELVYS Poisson-Elo V4.0 · interface V5.0",
+        "model": "ELVYS Poisson-Elo V4.1 · marchés V5.0",
         "history_matches_per_team": HISTORY_MATCHES,
         "database": "SQLite",
         "season": SEASON_CODE,
         "download_workers": MAX_WORKERS,
         "cache_seconds": CACHE_SECONDS,
-        "note": "Interface V5 avec historique des résultats. Moteur statistique Poisson-Elo V4. Les sources externes restent non connectées.",
+        "market_version": "5.0",
+        "factor_availability": {
+            "recent_form": "available_from_open_matchday_results",
+            "home_away_form": "estimated_from_available_results",
+            "league_strength": "estimated_from_same_competition_results",
+            "elo": "estimated_from_same_competition_results",
+            "injuries": "not_available",
+            "suspensions": "not_available",
+            "lineups": "not_available",
+            "pitch": "not_available",
+            "weather": "not_available",
+            "motivation": "not_available",
+            "referee": "not_available"
+        },
+        "note": "Interface V5 et marchés dérivés. Moteur Poisson-Elo V4.1. Les facteurs non couverts par la source sont signalés comme indisponibles et ne sont pas inventés.",
         "error": error
     }
 
@@ -648,7 +663,8 @@ def fixtures(date: Optional[str] = Query(default=None)):
                 "outcomes": locked.get("outcomes", {}),
                 "model": locked.get("model", "Version précédente"),
                 "locked_at": saved["created_at"],
-                "sample": locked.get("sample", {})
+                "sample": locked.get("sample", {}),
+                "markets": locked.get("markets", {})
             })
 
         out.sort(key=lambda x: x["time"])

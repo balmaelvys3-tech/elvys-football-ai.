@@ -131,6 +131,11 @@ class BackendValidationTests(unittest.TestCase):
         self.assertEqual(totals["results"], 2)
         self.assertEqual(totals["results_invalid_scores"], 1)
         self.assertEqual(totals["duplicate_results"], 1)
+        self.assertEqual(totals["results_with_ht_scores"], 0)
+        self.assertEqual(totals["results_with_cards"], 0)
+        self.assertEqual(totals["results_with_corners"], 0)
+        self.assertEqual(result["coverage"]["half_time"], 0.0)
+        self.assertIsNone(result["coverage"]["cards"]) if totals["results"] == 0 else self.assertEqual(result["coverage"]["cards"], 0.0)
 
 
 class FrontendContractTests(unittest.TestCase):
@@ -140,7 +145,7 @@ class FrontendContractTests(unittest.TestCase):
             'id="resultsPanel"', 'id="resultsDate"', 'id="resultsMatches"',
             'id="livePanel"', 'id="liveMatches"', "/api/results?date=",
             'id="performanceDetails"', 'id="top5Hit"', 'id="outcomeHit"',
-            'id="scoreLogLoss"', 'id="outcomeBrier"', 'id="performanceCoverage"', 'id="leaguePerformance"', 'id="probabilityCalibration"', 'id="monthlyPerformance"', 'id="dataQuality"',
+            'id="scoreLogLoss"', 'id="outcomeBrier"', 'id="performanceCoverage"', 'id="leaguePerformance"', 'id="probabilityCalibration"', 'id="monthlyPerformance"', 'id="dataQuality"', 'function loadDataQuality', 'Tirs cadrés disponibles',
             "function metricValue", "function loadPerformance", "function loadLeaguePerformance", "function loadProbabilityCalibration", "function loadMonthlyPerformance", "function loadDataQuality",
             "function resultCard", "function loadResults"
         ):

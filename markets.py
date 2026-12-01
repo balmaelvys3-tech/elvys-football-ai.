@@ -1,91 +1,113 @@
-"""Marchés dérivés des probabilités de score ELVYS.
+"""Marchés calculés depuis la distribution de scores ELVYS.
 
-Ces marchés sont des calculs du modèle de buts attendus, pas des cotes.
-Les marchés exigeant des données dédiées restent explicitement indisponibles.
+Les marchés non calculables sans données dédiées sont explicitement exclus.
+Les valeurs sont des probabilités de modèle, jamais des cotes ni garanties.
 """
+import math
 from typing import Dict, List
 
 
 def _pct(value: float) -> float:
+    if not math.isfinite(value):
+        return 0.0
     return round(max(0.0, min(100.0, value)), 2)
 
 
+def _probability_rows(distribution: List[dict]):
+    if not isinstance(distribution, list) or not distribution:
+        return []
+    rows = []
+    for item in distribution:
+        try:
+            home = int(item["home_goals"])
+            away = int(item["away_goals"])
+            probability = float(item.get("probability", 0))
+        except (KeyError, TypeError, ValueError):
+            continue
+        if home < 0 or away < 0 or not math.isfinite(probability) or probability < 0:
+            continue
+        rows.append((home, away, probability))
+    total = sum(p for _, _, p in rows)
+    if total <= 0:
+        return []
+    return [(h, a, p / total * 100.0) for h, a, p in rows]
+
+
 def derive_markets(distribution: List[dict]) -> dict:
-    """Construit des marchés cohérents à partir de la distribution FT 0..8."""
-    if not distribution:
+    """Construit les marchés dont les probabilités découlent des scores FT."""
+    rows = _probability_rows(distribution)
+    unavailable = ["HT/FT", "Buteurs", "Cartons", "Corners"]
+    data_quality = {
+        "injuries": "unknown",
+        "suspensions": "unknown",
+        "probable_lineups": "unknown",
+        "pitch": "unknown",
+        "weather": "unknown",
+        "motivation": "not_in_dataset",
+        "travel_and_fatigue": "not_in_dataset",
+        "referee": "not_in_dataset"
+    }
+    if not rows:
         return {
             "available": {},
-            "unavailable": ["HT/FT", "Buteurs", "Cartons", "Corners"],
-            "data_quality": {
-                "injuries": "unknown",
-                "suspensions": "unknown",
-                "probable_lineups": "unknown",
-                "pitch": "unknown",
-                "weather": "unknown",
-                "motivation": "not_in_dataset"
-            }
+            "unavailable": unavailable,
+            "data_quality": data_quality,
+            "method_note": "Distribution de scores indisponible ou invalide."
         }
-
-    total = sum(max(0.0, float(x.get("probability", 0))) for x in distribution)
-    if total <= 0:
-        raise ValueError("Distribution de scores invalide.")
-
-    rows = [
-        (int(x["home_goals"]), int(x["away_goals"]),
-         max(0.0, float(x.get("probability", 0))) / total * 100.0)
-        for x in distribution
-    ]
 
     home = sum(p for h, a, p in rows if h > a)
     draw = sum(p for h, a, p in rows if h == a)
     away = sum(p for h, a, p in rows if h < a)
-    btts_yes = sum(p for h, a, p in rows if h > 0 and a > 0)
-    btts_no = 100.0 - btts_yes
 
+    # Corrige uniquement l'écart d'arrondi afin que 1X2 fasse exactement 100%.
+    one = _pct(home)
+    cross = _pct(draw)
+    two = _pct(100.0 - one - cross)
+
+    btts_yes = sum(p for h, a, p in rows if h > 0 and a > 0)
     totals = {}
-    for line in (1.5, 2.5, 3.5):
+    for line in (0.5, 1.5, 2.5, 3.5, 4.5):
         over = sum(p for h, a, p in rows if h + a > line)
+        over_pct = _pct(over)
         totals[str(line)] = {
-            "over": _pct(over),
-            "under": _pct(100.0 - over)
+            "over": over_pct,
+            "under": _pct(100.0 - over_pct)
         }
 
-    # Double chance calculée depuis les mêmes probabilités 1X2.
     double_chance = {
-        "1X": _pct(home + draw),
-        "X2": _pct(draw + away),
-        "12": _pct(home + away)
+        "1X": _pct(one + cross),
+        "X2": _pct(cross + two),
+        "12": _pct(one + two)
     }
 
-    # Handicaps européens à trois issues, exprimés après ajout du handicap.
     handicap = {}
-    for goal_handicap in (-1, 1):
+    for goal_handicap in (-2, -1, 1, 2):
         h_adj = sum(p for h, a, p in rows if h + goal_handicap > a)
         draw_adj = sum(p for h, a, p in rows if h + goal_handicap == a)
-        a_adj = 100.0 - h_adj - draw_adj
+        h_pct = _pct(h_adj)
+        draw_pct = _pct(draw_adj)
         handicap[f"home_{goal_handicap:+d}"] = {
-            "home": _pct(h_adj), "draw": _pct(draw_adj), "away": _pct(a_adj)
+            "home": h_pct,
+            "draw": draw_pct,
+            "away": _pct(100.0 - h_pct - draw_pct)
         }
 
     return {
         "available": {
-            "1x2": {"1": _pct(home), "X": _pct(draw), "2": _pct(away)},
+            "1x2": {"1": one, "X": cross, "2": two},
             "double_chance": double_chance,
-            "btts": {"yes": _pct(btts_yes), "no": _pct(btts_no)},
+            "btts": {
+                "yes": _pct(btts_yes),
+                "no": _pct(100.0 - _pct(btts_yes))
+            },
             "over_under": totals,
             "european_handicap": handicap
         },
-        "unavailable": ["HT/FT", "Buteurs", "Cartons", "Corners"],
-        "data_quality": {
-            "injuries": "unknown",
-            "suspensions": "unknown",
-            "probable_lineups": "unknown",
-            "pitch": "unknown",
-            "weather": "unknown",
-            "motivation": "not_in_dataset"
-        },
+        "unavailable": unavailable,
+        "data_quality": data_quality,
         "method_note": (
-            "Marchés calculés à partir de la distribution de scores finaux "
-            "Poisson-Dixon-Coles. Ce ne sont pas des observations indépendantes."
+            "Probabilités dérivées de la distribution Poisson-Dixon-Coles "
+            "des scores finaux. Les marchés dérivés partagent le même modèle "
+            "et ne constituent pas des confirmations indépendantes."
         )
     }

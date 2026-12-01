@@ -39,6 +39,21 @@ class DerivedMarketsTests(unittest.TestCase):
         for line in totals.values():
             self.assertAlmostEqual(line["over"] + line["under"], 100.0, places=2)
 
+
+    def test_handicap_markets_are_complete_three_way_probabilities(self):
+        markets = derive_markets(self.distribution)["available"]["european_handicap"]
+        self.assertEqual(set(markets), {"home_-2", "home_-1", "home_+1", "home_+2"})
+        for outcome in markets.values():
+            self.assertAlmostEqual(sum(outcome.values()), 100.0, places=2)
+
+    def test_invalid_distribution_is_not_fabricated(self):
+        result = derive_markets([
+            {"home_goals": -1, "away_goals": 0, "probability": 50},
+            {"home_goals": 0, "away_goals": 0, "probability": float("nan")}
+        ])
+        self.assertEqual(result["available"], {})
+        self.assertIn("HT/FT", result["unavailable"])
+
     def test_unavailable_markets_are_not_fabricated(self):
         result = derive_markets(self.distribution)
         self.assertIn("HT/FT", result["unavailable"])

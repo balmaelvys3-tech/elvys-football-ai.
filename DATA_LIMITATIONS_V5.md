@@ -38,7 +38,7 @@ Ne pas produire de faux pourcentages pour les marchés sans échantillon ou donn
 
 ## Contexte compétitif et fatigue — indicateurs partiels
 
-ELVYS reconstitue, lorsque les résultats sont suffisants, un classement de la compétition avant le match, l'écart de points, les jours depuis le dernier match enregistré dans cette compétition, la charge de matchs sur 14 jours et les cinq dernières confrontations directes. Ces éléments sont des indicateurs historiques, pas une preuve de motivation ou d'enjeu. Les matchs de coupe, amicaux ou autres compétitions peuvent manquer dans le calcul du repos.
+ELVYS reconstitue, lorsque les résultats sont suffisants, un classement de la compétition avant le match, l'écart de points, les jours depuis le dernier match enregistré dans cette compétition, la charge de matchs sur 14 jours et les cinq dernières confrontations directes. Ces éléments sont affichés comme contexte et ne modifient pas encore les paramètres de buts attendus : leur effet doit être calibré sur un historique plus large avant d'être pondéré dans le modèle. Ils sont des indicateurs historiques, pas une preuve de motivation ou d'enjeu. Les matchs de coupe, amicaux ou autres compétitions peuvent manquer dans le calcul du repos.
 
 ## Facteurs de contexte non vérifiés
 

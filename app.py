@@ -28,7 +28,9 @@ APP_VERSION = "5.0.0"
 DATA_REPO = "oladeeayo/open-matchday"
 DATA_BRANCH = "master"
 SEASON_CODE = os.getenv("OPEN_MATCHDAY_SEASON", "2627")
-DB_PATH = os.getenv("DATABASE_PATH", "elvys_football_ai.db")
+DEFAULT_DB_PATH = "elvys_football_ai.db"
+DB_PATH = os.getenv("DATABASE_PATH", DEFAULT_DB_PATH)
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 HISTORY_MATCHES = max(5, min(20, int(os.getenv("HISTORY_MATCHES", "12"))))
 MAX_GOALS = 8
 CACHE_SECONDS = max(300, int(os.getenv("CACHE_SECONDS", "21600")))
@@ -70,10 +72,150 @@ def cached_get(url: str) -> bytes:
     return content
 
 
+class HybridRow(dict):
+    """Ligne compatible avec sqlite3.Row : accès par nom et par index."""
+    def __getitem__(self, key):
+        if isinstance(key, int):
+            return tuple(self.values())[key]
+        return super().__getitem__(key)
+
+
+class PostgresCursor:
+    def __init__(self, cursor):
+        self._cursor = cursor
+
+    def execute(self, query, params=()):
+        sql = query
+        ignore_insert = bool(re.match(
+            r"\\s*INSERT\\s+OR\\s+IGNORE\\s+INTO\\s+predictions\\b",
+            sql, flags=re.IGNORECASE
+        ))
+        replace_settlement = bool(re.match(
+            r"\\s*INSERT\\s+OR\\s+REPLACE\\s+INTO\\s+prediction_settlements\\b",
+            sql, flags=re.IGNORECASE
+        ))
+        sql = re.sub(
+            r"^(\\s*INSERT)\\s+OR\\s+IGNORE(\\s+INTO\\s+predictions\\b)",
+            r"\\1\\2", sql, flags=re.IGNORECASE
+        )
+        sql = re.sub(
+            r"^(\\s*INSERT)\\s+OR\\s+REPLACE(\\s+INTO\\s+prediction_settlements\\b)",
+            r"\\1\\2", sql, flags=re.IGNORECASE
+        )
+        sql = sql.replace("?", "%s")
+        if ignore_insert:
+            sql = sql.rstrip().rstrip(";") + " ON CONFLICT (fixture_id) DO NOTHING"
+        elif replace_settlement:
+            sql = (
+                sql.rstrip().rstrip(";")
+                + " ON CONFLICT (fixture_id) DO UPDATE SET "
+                  "result_json=EXCLUDED.result_json, settled_at=EXCLUDED.settled_at"
+            )
+        self._cursor.execute(sql, params)
+        return self
+
+    def _row(self, row):
+        if row is None:
+            return None
+        names = [column.name for column in self._cursor.description]
+        return HybridRow(zip(names, row))
+
+    def fetchone(self):
+        return self._row(self._cursor.fetchone())
+
+    def fetchall(self):
+        return [self._row(row) for row in self._cursor.fetchall()]
+
+    @property
+    def rowcount(self):
+        return self._cursor.rowcount
+
+
+class PostgresConnection:
+    """Adaptateur minimal pour conserver les appels SQL SQLite existants."""
+    def __init__(self, connection):
+        self._connection = connection
+
+    def execute(self, query, params=()):
+        cursor = PostgresCursor(self._connection.cursor())
+        return cursor.execute(query, params)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        try:
+            if exc_type is None:
+                self._connection.commit()
+            else:
+                self._connection.rollback()
+        finally:
+            self._connection.close()
+        return False
+
+
 def db():
+    # DATABASE_URL est prioritaire en production. Les tests peuvent forcer
+    # SQLite en remplaçant DB_PATH par un chemin temporaire.
+    if DATABASE_URL and DB_PATH == DEFAULT_DB_PATH:
+        try:
+            import psycopg2
+        except ImportError as exc:
+            raise RuntimeError(
+                "Le pilote PostgreSQL est absent. Vérifiez requirements.txt."
+            ) from exc
+        connection = psycopg2.connect(
+            DATABASE_URL, connect_timeout=15, sslmode="require"
+        )
+        return PostgresConnection(connection)
+
     conn = sqlite3.connect(DB_PATH, timeout=30)
     conn.row_factory = sqlite3.Row
     return conn
+
+
+def migrate_local_sqlite(conn):
+    """Copie sans écrasement les anciennes données SQLite locales vers Neon."""
+    if not os.path.isfile(DB_PATH):
+        return
+    try:
+        source = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True, timeout=5)
+        source.row_factory = sqlite3.Row
+        try:
+            predictions = source.execute("SELECT * FROM predictions").fetchall()
+            settlements = source.execute(
+                "SELECT * FROM prediction_settlements"
+            ).fetchall()
+        finally:
+            source.close()
+
+        for row in predictions:
+            conn.execute("""
+                INSERT INTO predictions (
+                    fixture_id,kickoff,league,home,away,prediction_json,
+                    created_at,home_goals,away_goals,settled
+                ) VALUES (?,?,?,?,?,?,?,?,?,?)
+                ON CONFLICT (fixture_id) DO NOTHING
+            """, tuple(row[key] for key in (
+                "fixture_id","kickoff","league","home","away","prediction_json",
+                "created_at","home_goals","away_goals","settled"
+            )))
+        for row in settlements:
+            conn.execute("""
+                INSERT INTO prediction_settlements (
+                    fixture_id,result_json,settled_at
+                ) VALUES (?,?,?)
+                ON CONFLICT (fixture_id) DO NOTHING
+            """, tuple(row[key] for key in (
+                "fixture_id","result_json","settled_at"
+            )))
+        if predictions or settlements:
+            log.info(
+                "Migration SQLite vers PostgreSQL terminée : %s pronostics, %s règlements.",
+                len(predictions), len(settlements)
+            )
+    except (sqlite3.Error, OSError, KeyError) as exc:
+        log.warning("Migration SQLite locale ignorée ou incomplète : %s", exc)
 
 
 def init_db():
@@ -105,6 +247,8 @@ def init_db():
             settled_at TEXT NOT NULL
         )
         """)
+        if DATABASE_URL and DB_PATH == DEFAULT_DB_PATH:
+            migrate_local_sqlite(conn)
 
 
 init_db()

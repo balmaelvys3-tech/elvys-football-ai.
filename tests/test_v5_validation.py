@@ -51,6 +51,30 @@ class BackendValidationTests(unittest.TestCase):
         self.assertIsNone(app.valid_score({"ft_home": "", "ft_away": "1"}))
         self.assertIsNone(app.valid_score({"ft_home": "-1", "ft_away": "0"}))
 
+    def test_schedule_conflict_flags_all_matches_for_team_at_same_kickoff(self):
+        fixtures = [
+            {"date": "2026-12-01", "time": "19:00:00", "_league": "bol.1",
+             "home": "Real Oruro", "away": "ABB"},
+            {"date": "2026-12-01", "time": "19:00", "_league": "bol.1",
+             "home": "Real Oruro", "away": "Academia del Balompie"},
+            {"date": "2026-12-01", "time": "20:00", "_league": "bol.1",
+             "home": "Real Oruro", "away": "Club C"},
+        ]
+        conflicts, blocked = app.detect_schedule_conflicts(fixtures)
+        self.assertEqual(len(conflicts), 1)
+        self.assertEqual(conflicts[0]["team"], "Real Oruro")
+        self.assertEqual(blocked, {0, 1})
+
+    def test_schedule_conflicts_do_not_cross_dates_or_kickoff_times(self):
+        fixtures = [
+            {"date": "2026-12-01", "time": "19:00", "home": "Team A", "away": "Team B"},
+            {"date": "2026-12-01", "time": "19:01", "home": "Team A", "away": "Team C"},
+            {"date": "2026-12-02", "time": "19:00", "home": "Team A", "away": "Team D"},
+        ]
+        conflicts, blocked = app.detect_schedule_conflicts(fixtures)
+        self.assertEqual(conflicts, [])
+        self.assertEqual(blocked, set())
+
     def test_result_settles_matching_unsettled_prediction(self):
         self.add_prediction()
         result = {
@@ -256,6 +280,22 @@ class V5ApiRegressionTests(unittest.TestCase):
         self.assertEqual(len(second["fixtures"]), 1)
         self.assertEqual(first["fixtures"][0]["predictions"], second["fixtures"][0]["predictions"])
         self.assertEqual(self.prediction_count(), 1)
+
+    def test_fixture_endpoint_excludes_conflicts_without_saving_predictions(self):
+        path = "data/bol.1/fixtures_2627.csv"
+        fixtures = [
+            {"date": "2099-01-01", "time": "19:00", "home": "Real Oruro", "away": "ABB"},
+            {"date": "2099-01-01", "time": "19:00:00", "home": "Real Oruro", "away": "Academia del Balompie"},
+        ]
+        with self.patch.object(app, "data_tree", return_value=([path], [])), \
+             self.patch.object(app, "fetch_many", return_value=({path: fixtures}, [])), \
+             self.patch.object(app, "pending_leagues", return_value=set()), \
+             self.patch.object(app, "load_results_for_leagues", return_value=([], [])):
+            response = app.fixtures("2099-01-01")
+        self.assertEqual(response["fixtures"], [])
+        self.assertEqual(response["excluded_schedule_conflict_fixtures"], 2)
+        self.assertEqual(len(response["schedule_conflicts"]), 1)
+        self.assertEqual(self.prediction_count(), 0)
 
     def test_invalid_api_dates_are_rejected(self):
         from fastapi import HTTPException

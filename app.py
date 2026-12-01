@@ -175,6 +175,61 @@ def parse_date(row):
         return None
 
 
+def fixture_time_key(row):
+    """Normalise l'heure de coup d'envoi en HH:MM ; None si inconnue."""
+    value = str(row.get("time") or "").strip()
+    if not value:
+        return None
+    try:
+        if "T" in value:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        else:
+            parsed = datetime.strptime(value[:8], "%H:%M:%S") if len(value) >= 8 else datetime.strptime(value[:5], "%H:%M")
+        return parsed.strftime("%H:%M")
+    except ValueError:
+        return None
+
+
+def detect_schedule_conflicts(fixtures):
+    """
+    Repère une équipe présente dans plusieurs rencontres le même jour
+    et à la même heure. Retourne les groupes suspects et les index à bloquer.
+    """
+    appearances = {}
+    for index, row in enumerate(fixtures):
+        day = (row.get("date") or "")[:10]
+        kickoff = fixture_time_key(row)
+        if not day or not kickoff:
+            continue
+        league = row.get("_league") or row.get("league") or "unknown"
+        home = (row.get("home") or "").strip()
+        away = (row.get("away") or "").strip()
+        for team in {normalize_name(home), normalize_name(away)} - {""}:
+            appearances.setdefault((day, kickoff, team), []).append({
+                "index": index, "league": league,
+                "home": home, "away": away
+            })
+
+    conflicts = []
+    blocked_indexes = set()
+    for (day, kickoff, team), entries in sorted(appearances.items()):
+        if len(entries) < 2:
+            continue
+        blocked_indexes.update(item["index"] for item in entries)
+        conflicts.append({
+            "date": day,
+            "time": kickoff,
+            "team": entries[0]["home"] if normalize_name(entries[0]["home"]) == team else (
+                entries[0]["away"] if normalize_name(entries[0]["away"]) == team else team
+            ),
+            "fixtures": [
+                {"league": item["league"], "home": item["home"], "away": item["away"]}
+                for item in entries
+            ]
+        })
+    return conflicts, blocked_indexes
+
+
 def weighted_mean(values, default):
     if not values:
         return default
@@ -615,6 +670,7 @@ def data_quality():
         return round(count / total * 100.0, 1) if total else None
 
     competitions = {}
+    all_fixture_rows = []
     def stats_for(path):
         league = league_from_path(path)
         return competitions.setdefault(league, {
@@ -630,6 +686,8 @@ def data_quality():
     for path, rows in fixture_map.items():
         item = stats_for(path)
         for row in rows:
+            row["_league"] = league_from_path(path)
+            all_fixture_rows.append(row)
             item["fixtures"] += 1
             day = (row.get("date") or "")[:10]
             home_team = (row.get("home") or "").strip()
@@ -666,11 +724,19 @@ def data_quality():
                 item["duplicate_results"] += 1
             item["_result_keys"].add(key)
 
+    schedule_conflicts, blocked_schedule_indexes = detect_schedule_conflicts(all_fixture_rows)
+    for item in competitions.values():
+        item["schedule_conflict_fixtures"] = sum(
+            1 for index in blocked_schedule_indexes
+            if index < len(all_fixture_rows)
+            and (all_fixture_rows[index].get("_league") or "unknown") == item["competition"]
+        )
+
     output = []
     total_keys = ["fixtures", "results", "fixtures_missing_teams",
                   "fixtures_missing_dates", "results_missing_dates",
                   "results_invalid_scores", "duplicate_fixtures", "duplicate_results",
-                  *metric_fields.keys()]
+                  "schedule_conflict_fixtures", *metric_fields.keys()]
     totals = {key: 0 for key in total_keys}
     for item in competitions.values():
         item.pop("_fixture_keys", None)
@@ -703,8 +769,9 @@ def data_quality():
         "result_files_scanned": len(result_map),
         "files_with_errors": len(warnings),
         "totals": totals, "coverage": global_coverage, "competitions": output,
+        "schedule_conflicts": schedule_conflicts[:50],
         "warnings": warnings[:8],
-        "note": "La couverture indique la part des résultats avec tous les champs requis renseignés. Une valeur absente n’est jamais considérée comme zéro ; la couverture varie selon la compétition."
+        "note": "La couverture indique la part des résultats avec tous les champs requis renseignés. Une valeur absente n’est jamais considérée comme zéro ; la couverture varie selon la compétition. Les conflits de calendrier signalent une équipe programmée dans plusieurs matchs à la même date et à la même heure."
     }
 
 @app.get("/api/competitions")
@@ -748,6 +815,7 @@ def fixtures(date: Optional[str] = Query(default=None)):
                     row["_league"] = league
                     todays.append(row)
 
+        schedule_conflicts, blocked_schedule_indexes = detect_schedule_conflicts(todays)
         relevant_leagues = {row["_league"] for row in todays}
         relevant_leagues.update(pending_leagues())
         result_rows, result_errors = load_results_for_leagues(
@@ -758,7 +826,9 @@ def fixtures(date: Optional[str] = Query(default=None)):
         now_utc = datetime.now(timezone.utc)
         out = []
 
-        for row in todays:
+        for fixture_index, row in enumerate(todays):
+            if fixture_index in blocked_schedule_indexes:
+                continue
             home_team = (row.get("home") or "").strip()
             away_team = (row.get("away") or "").strip()
             if not home_team or not away_team:
@@ -813,10 +883,13 @@ def fixtures(date: Optional[str] = Query(default=None)):
         return {
             "date": date,
             "fixtures": out,
+            "schedule_conflicts": schedule_conflicts,
+            "excluded_schedule_conflict_fixtures": len(blocked_schedule_indexes),
             "notice": (
                 "Source: Open Matchday. Modèle V4 avec pondération temporelle, "
                 "moyennes de compétition et Elo. Les pronostics déjà enregistrés "
                 "restent verrouillés. Les sources externes ne sont pas connectées."
+                + (f" Attention: {len(blocked_schedule_indexes)} rencontre(s) écartée(s) pour conflit de calendrier." if blocked_schedule_indexes else "")
             ),
             "provider": "Open Matchday",
             "competitions_scanned": len(fixture_map),

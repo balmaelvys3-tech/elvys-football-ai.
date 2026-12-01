@@ -561,7 +561,7 @@ def status():
             "motivation": "not_available",
             "referee": "not_available"
         },
-        "note": "Interface V5 et marchés dérivés. Moteur Poisson-Elo V4.1. Les facteurs non couverts par la source sont signalés comme indisponibles et ne sont pas inventés."
+        "note": "Interface V5 et marchés dérivés. Moteur Poisson-Elo V4.1. Les facteurs non couverts par la source sont signalés comme indisponibles et ne sont pas inventés.",
         "error": error
     }
 

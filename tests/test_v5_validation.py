@@ -390,13 +390,13 @@ class PerformanceMetricsTests(unittest.TestCase):
                       "2026-12-01T10:00:00Z", hg, ag))
         result = app.performance_calibration()
         self.assertEqual(result["matches_settled"], 4)
-        home_bucket = next(x for x in result["outcomes"]["home_win"] if x["count"])
-        self.assertEqual(home_bucket["count"], 3)
-        self.assertEqual(home_bucket["observed_rate"], 66.67)
-        draw_bucket = next(x for x in result["outcomes"]["draw"] if x["count"])
-        self.assertEqual(draw_bucket["observed_rate"], 33.33)
-        away_bucket = next(x for x in result["outcomes"]["away_win"] if x["count"])
-        self.assertEqual(away_bucket["observed_rate"], 33.33)
+        home_bucket = next(x for x in result["outcomes"]["home_win"] if x["range"] == "80-90%")
+        self.assertEqual(home_bucket["count"], 1)
+        self.assertEqual(home_bucket["observed_rate"], 100.0)
+        draw_bucket = next(x for x in result["outcomes"]["draw"] if x["range"] == "30-40%")
+        self.assertEqual(draw_bucket["observed_rate"], 100.0)
+        away_bucket = next(x for x in result["outcomes"]["away_win"] if x["range"] == "70-80%")
+        self.assertEqual(away_bucket["observed_rate"], 100.0)
 
 
 if __name__ == "__main__":

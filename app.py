@@ -684,7 +684,116 @@ def fixtures(date: Optional[str] = Query(default=None)):
             "error": str(exc)[:200]
         }
 
-# --- SCORES EN DIRECT ESPN : à ajouter dans app.py, juste avant @app.get("/api/performance") ---
+@app.get("/api/results")
+def historical_results(date: Optional[str] = Query(default=None)):
+    date = date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+    try:
+        datetime.strptime(date, "%Y-%m-%d")
+    except ValueError:
+        raise HTTPException(
+            status_code=400,
+            detail="Date invalide. Format attendu : AAAA-MM-JJ."
+        )
+
+    try:
+        _, result_paths = data_tree()
+        result_map, errors = fetch_many(result_paths)
+
+        all_results = []
+        matches = []
+
+        for path, rows in result_map.items():
+            league = league_from_path(path)
+
+            for row in rows:
+                row["_league"] = league
+                all_results.append(row)
+
+                if (row.get("date") or "")[:10] != date:
+                    continue
+
+                score = valid_score(row)
+                if score is None:
+                    continue
+
+                matches.append({
+                    "league": league,
+                    "date": date,
+                    "home": row.get("home", ""),
+                    "away": row.get("away", ""),
+                    "home_goals": score[0],
+                    "away_goals": score[1],
+                    "actual_score": f"{score[0]}-{score[1]}"
+                })
+
+        settled_now = settle_from_results(all_results)
+
+        with db() as conn:
+            saved = conn.execute("""
+                SELECT fixture_id, league, home, away,
+                       prediction_json, created_at,
+                       home_goals, away_goals, settled
+                FROM predictions
+                WHERE substr(kickoff, 1, 10) = ?
+            """, (date,)).fetchall()
+
+        prediction_index = {
+            (
+                item["league"],
+                normalize_name(item["home"]),
+                normalize_name(item["away"])
+            ): item
+            for item in saved
+        }
+
+        for match in matches:
+            key = (
+                match["league"],
+                normalize_name(match["home"]),
+                normalize_name(match["away"])
+            )
+
+            saved_prediction = prediction_index.get(key)
+
+            if saved_prediction:
+                prediction = json.loads(
+                    saved_prediction["prediction_json"]
+                )
+                actual_score = match["actual_score"]
+                top_scores = prediction.get("top_scores", [])
+
+                match["prediction_saved"] = True
+                match["predicted_score"] = (
+                    top_scores[0]["score"] if top_scores else None
+                )
+                match["exact_hit"] = (
+                    match["predicted_score"] == actual_score
+                )
+                match["prediction_locked_at"] = saved_prediction["created_at"]
+            else:
+                match["prediction_saved"] = False
+                match["predicted_score"] = None
+                match["exact_hit"] = None
+                match["prediction_locked_at"] = None
+
+        matches.sort(key=lambda x: (x["league"], x["home"]))
+
+        return {
+            "date": date,
+            "count": len(matches),
+            "matches": matches,
+            "settled_now": settled_now,
+            "data_warnings": errors[:8],
+            "provider": "Open Matchday"
+        }
+
+    except Exception as exc:
+        log.exception("Historical results failed")
+        raise HTTPException(
+            status_code=502,
+            detail=f"Impossible de récupérer les résultats : {str(exc)[:180]}"
+        ) 
 # Source publique non officielle ESPN. Pas de clé API, mais aucune garantie de disponibilité/couverture.
 LIVE_LEAGUES = {
     "eng.1": "Angleterre · Premier League",

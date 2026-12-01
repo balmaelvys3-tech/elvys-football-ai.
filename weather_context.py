@@ -45,14 +45,18 @@ def _number(value):
 
 def derive_weather_context(fixture, get_json=None):
     fixture = fixture or {}
-    latitude = _number(
-        fixture.get("latitude") or fixture.get("lat")
-        or fixture.get("venue_latitude") or fixture.get("venue_lat")
-    )
-    longitude = _number(
-        fixture.get("longitude") or fixture.get("lon")
-        or fixture.get("venue_longitude") or fixture.get("venue_lon")
-    )
+    def first_present(*keys):
+        for key in keys:
+            if fixture.get(key) is not None and fixture.get(key) != "":
+                return fixture.get(key)
+        return None
+
+    latitude = _number(first_present(
+        "latitude", "lat", "venue_latitude", "venue_lat"
+    ))
+    longitude = _number(first_present(
+        "longitude", "lon", "venue_longitude", "venue_lon"
+    ))
     if latitude is None or longitude is None:
         return {
             "available": False,

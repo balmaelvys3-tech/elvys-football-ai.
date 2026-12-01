@@ -11,6 +11,7 @@ on:
       - feature-v5-probability-calibration
       - feature-v5-monthly-performance
       - feature-v5-data-quality-audit
+      - feature-v5-market-data-coverage
       - feature-v5-weather-context
       - develop-v5
   workflow_dispatch:

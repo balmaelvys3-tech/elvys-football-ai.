@@ -165,7 +165,7 @@ class V5ApiRegressionTests(unittest.TestCase):
             "ft_home": "2", "ft_away": "0"
         }
         path = "data/eng.1/results_2627.csv"
-        with self.patch.object(app, "data_tree", return_value=([], [path])), \\
+        with self.patch.object(app, "data_tree", return_value=([], [path])), \
              self.patch.object(app, "fetch_many", return_value=({path: [result_row]}, [])):
             response = app.historical_results("2026-11-30")
         self.assertEqual(response["count"], 1)
@@ -176,9 +176,9 @@ class V5ApiRegressionTests(unittest.TestCase):
     def test_fixtures_endpoint_does_not_predict_a_past_match(self):
         path = "data/eng.1/fixtures_2627.csv"
         fixture = {"date": "2020-01-01", "time": "18:00", "home": "Arsenal", "away": "Chelsea"}
-        with self.patch.object(app, "data_tree", return_value=([path], ["data/eng.1/results_2627.csv"])), \\
-             self.patch.object(app, "fetch_many", return_value=({path: [fixture]}, [])), \\
-             self.patch.object(app, "pending_leagues", return_value=set()), \\
+        with self.patch.object(app, "data_tree", return_value=([path], ["data/eng.1/results_2627.csv"])), \
+             self.patch.object(app, "fetch_many", return_value=({path: [fixture]}, [])), \
+             self.patch.object(app, "pending_leagues", return_value=set()), \
              self.patch.object(app, "load_results_for_leagues", return_value=([], [])):
             response = app.fixtures("2020-01-01")
         self.assertEqual(response["fixtures"], [])
@@ -187,9 +187,9 @@ class V5ApiRegressionTests(unittest.TestCase):
     def test_fixture_prediction_is_saved_and_reused(self):
         path = "data/eng.1/fixtures_2627.csv"
         fixture = {"date": "2099-01-01", "time": "18:00", "home": "Arsenal", "away": "Chelsea"}
-        with self.patch.object(app, "data_tree", return_value=([path], ["data/eng.1/results_2627.csv"])), \\
-             self.patch.object(app, "fetch_many", return_value=({path: [fixture]}, [])), \\
-             self.patch.object(app, "pending_leagues", return_value=set()), \\
+        with self.patch.object(app, "data_tree", return_value=([path], ["data/eng.1/results_2627.csv"])), \
+             self.patch.object(app, "fetch_many", return_value=({path: [fixture]}, [])), \
+             self.patch.object(app, "pending_leagues", return_value=set()), \
              self.patch.object(app, "load_results_for_leagues", return_value=([], [])):
             first = app.fixtures("2099-01-01")
             second = app.fixtures("2099-01-01")

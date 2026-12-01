@@ -64,13 +64,20 @@ class BackendValidationTests(unittest.TestCase):
 
     def test_result_does_not_settle_wrong_date_or_team(self):
         self.add_prediction()
-        result = {
+        wrong_date = {
             "_league": "eng.1", "date": "2026-12-01",
             "home": "Arsenal", "away": "Chelsea",
             "ft_home": "2", "ft_away": "0"
         }
-        self.assertEqual(app.settle_from_results([result]), 0)
-        self.assertEqual(self.get_prediction()["settled"], 0)
+        wrong_team = {
+            "_league": "eng.1", "date": "2026-11-30",
+            "home": "Arsenal", "away": "Liverpool",
+            "ft_home": "2", "ft_away": "0"
+        }
+        for result in (wrong_date, wrong_team):
+            with self.subTest(result=result):
+                self.assertEqual(app.settle_from_results([result]), 0)
+                self.assertEqual(self.get_prediction()["settled"], 0)
 
     def test_settled_prediction_is_never_overwritten(self):
         self.add_prediction(settled=1, home_goals=1, away_goals=0)

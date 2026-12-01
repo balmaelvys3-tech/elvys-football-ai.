@@ -1,28 +1,56 @@
 <!doctype html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ELVYS FOOTBALL AI</title>
+<title>ELVYS FOOTBALL AI — Ultimate Predictor</title>
 <style>
-:root{--bg:#08111f;--panel:#101e31;--line:#23354e;--txt:#edf4ff;--muted:#91a4bd;--green:#43e0a1;--blue:#65a9ff}
-*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 80% 0,#122b42 0,transparent 35%),var(--bg);color:var(--txt);font:15px Arial,sans-serif}
-header{padding:24px 5%;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+:root{--bg:#07111e;--panel:#101f32;--line:#263b55;--txt:#edf4ff;--muted:#91a4bd;--green:#43e0a1;--blue:#65a9ff;--gold:#ffda83}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 80% 0,#15334b 0,transparent 38%),var(--bg);color:var(--txt);font:15px Arial,sans-serif}
+header{padding:22px 5%;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
 .brand{font-weight:900;letter-spacing:1.5px;font-size:21px}.brand span{color:var(--green)}.badge{color:var(--green);border:1px solid #27684f;padding:7px 11px;border-radius:20px;font-size:12px}
-main{max-width:1200px;margin:30px auto;padding:0 20px}.hero h1{font-size:clamp(28px,5vw,44px);margin:0 0 10px}.hero p{color:var(--muted);line-height:1.6;max-width:760px}
+main{max-width:1250px;margin:30px auto;padding:0 20px}.hero h1{font-size:clamp(28px,5vw,44px);margin:0 0 10px}.hero p{color:var(--muted);line-height:1.6;max-width:850px}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:13px;margin:22px 0}.card,.match{background:linear-gradient(145deg,#122239,#0e1a2b);border:1px solid var(--line);border-radius:15px;padding:17px}.label{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:1px}.value{font-size:19px;font-weight:bold;margin-top:9px}
 .toolbar{display:flex;gap:10px;flex-wrap:wrap;margin:24px 0}.toolbar input,.toolbar button{background:var(--panel);color:var(--txt);border:1px solid var(--line);padding:12px 14px;border-radius:10px}.toolbar button{background:var(--green);color:#062015;border:0;font-weight:bold;cursor:pointer}
-.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:22px 0}.card,.match{background:linear-gradient(145deg,#122239,#0e1a2b);border:1px solid var(--line);border-radius:15px;padding:18px}.label{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:1px}.value{font-size:22px;font-weight:bold;margin-top:9px}.sectionhead{display:flex;justify-content:space-between;align-items:center;margin:32px 0 14px}.sectionhead h2{margin:0}.notice{padding:13px 15px;border:1px solid #725b27;background:#302817;color:#ffdf93;border-radius:10px;line-height:1.5}
-.matches{display:grid;gap:13px}.matchtop{display:flex;justify-content:space-between;color:var(--muted);font-size:12px}.teams{font-size:19px;font-weight:bold;margin:15px 0}.scores{display:flex;gap:8px;flex-wrap:wrap}.score{background:#0a1727;border:1px solid #29405d;padding:9px 12px;border-radius:9px}.score b{color:var(--green);display:block;font-size:18px}.empty{padding:30px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:14px}
+.notice{padding:13px 15px;border:1px solid #725b27;background:#302817;color:var(--gold);border-radius:10px;line-height:1.5}.sectionhead{display:flex;justify-content:space-between;align-items:center;margin:32px 0 14px}.sectionhead h2{margin:0}
+.matches{display:grid;gap:13px}.matchtop{display:flex;justify-content:space-between;gap:10px;color:var(--muted);font-size:12px;flex-wrap:wrap}.teams{font-size:20px;font-weight:bold;margin:15px 0}.scores{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}.score{background:#091727;border:1px solid #29405d;padding:9px 12px;border-radius:9px;min-width:76px}.score b{color:var(--green);display:block;font-size:18px}.meta{color:var(--muted);font-size:12px;line-height:1.6;margin-top:12px}.pill{display:inline-block;background:#102d29;color:var(--green);padding:5px 8px;border-radius:20px;font-size:11px;margin:3px 4px 3px 0}.details{margin-top:12px}.details summary{cursor:pointer;color:var(--blue);font-size:13px}.distribution{display:grid;grid-template-columns:repeat(auto-fill,minmax(78px,1fr));gap:6px;margin-top:10px}.dist{background:#091727;border:1px solid #203650;padding:7px;border-radius:7px;text-align:center;font-size:12px}.dist b{display:block;color:var(--blue);font-size:14px}.empty{padding:30px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:14px}
 footer{color:var(--muted);text-align:center;padding:35px 15px;font-size:12px}
-@media(max-width:700px){.grid{grid-template-columns:1fr}.teams{font-size:17px}}
+@media(max-width:850px){.grid{grid-template-columns:repeat(2,1fr)}}@media(max-width:520px){.grid{grid-template-columns:1fr}.teams{font-size:17px}}
 </style></head><body>
-<header><div class="brand">ELVYS <span>FOOTBALL AI</span></div><div class="badge">ULTIMATE PREDICTOR · BÊTA</div></header>
-<main><section class="hero"><h1>Les scores exacts, analysés autrement.</h1><p>Un tableau de bord pour consulter les rencontres, comparer les probabilités et suivre les prédictions. Les données indisponibles sont signalées clairement : aucun pronostic de source n'est inventé.</p></section>
-<div class="grid"><div class="card"><div class="label">Calendrier</div><div class="value">Automatique*</div></div><div class="card"><div class="label">Moteur indépendant</div><div class="value">Poisson · bêta</div></div><div class="card"><div class="label">Sources externes</div><div class="value">Connexion à finaliser</div></div></div>
-<div id="notice" class="notice">Chargement de l'état du service…</div>
-<div class="toolbar"><input type="date" id="date"><button onclick="loadMatches()">Charger les matchs</button></div>
-<div class="sectionhead"><h2>Rencontres</h2><span id="count" class="label">0 match</span></div>
+<header><div class="brand">ELVYS <span>FOOTBALL AI</span></div><div class="badge">ULTIMATE PREDICTOR · VERSION 2.0</div></header>
+<main>
+<section class="hero"><h1>Chaque rencontre mérite sa propre analyse.</h1><p>Analyse indépendante des scores exacts à partir des résultats récents des équipes. Les pronostics sont enregistrés avant le coup d'envoi et conservés pour l'évaluation. Les sources externes non connectées ne sont jamais simulées.</p></section>
+<div class="grid">
+<div class="card"><div class="label">Calendrier</div><div class="value">API-Football</div></div>
+<div class="card"><div class="label">Moteur indépendant</div><div class="value">Poisson dynamique</div></div>
+<div class="card"><div class="label">Historique</div><div class="value">SQLite · verrouillage</div></div>
+<div class="card"><div class="label">Sources externes</div><div class="value">À connecter</div></div>
+</div>
+<div id="notice" class="notice">Vérification du service…</div>
+<div class="toolbar"><input type="date" id="date"><button onclick="loadMatches()">Analyser les matchs</button><button onclick="loadPerformance()">Actualiser les performances</button></div>
+<div class="grid">
+<div class="card"><div class="label">Pronostics enregistrés</div><div class="value" id="saved">—</div></div>
+<div class="card"><div class="label">Matchs terminés évalués</div><div class="value" id="settled">—</div></div>
+<div class="card"><div class="label">Score exact top 1</div><div class="value" id="hit">—</div></div>
+<div class="card"><div class="label">État API</div><div class="value" id="api">—</div></div>
+</div>
+<div class="sectionhead"><h2>Rencontres à venir</h2><span id="count" class="label">0 match</span></div>
 <div id="matches" class="matches"><div class="empty">Chargement…</div></div>
-</main><footer>ELVYS FOOTBALL AI · Les scores exacts sont très incertains. Une probabilité n'est jamais une garantie.</footer>
+</main><footer>ELVYS FOOTBALL AI · Les scores exacts sont incertains. Les probabilités sont des estimations statistiques, jamais des garanties.</footer>
 <script>
-const today=new Date();document.getElementById('date').value=new Date(today.getTime()-today.getTimezoneOffset()*60000).toISOString().slice(0,10);
-async function loadMatches(){const box=document.getElementById('matches');box.innerHTML='<div class="empty">Récupération des rencontres…</div>';try{const d=document.getElementById('date').value;const r=await fetch('/api/fixtures?date='+d);const data=await r.json();document.getElementById('notice').textContent=data.notice||'Données chargées.';document.getElementById('count').textContent=(data.fixtures||[]).length+' match(s)';if(!data.fixtures?.length){box.innerHTML='<div class="empty">Aucune rencontre disponible. Configurez la clé API du fournisseur pour activer le calendrier automatique.</div>';return}box.innerHTML=data.fixtures.map(m=>`<article class="match"><div class="matchtop"><span>${m.league}</span><span>${new Date(m.time).toLocaleString('fr-FR')} · ${m.status}</span></div><div class="teams">${m.home} — ${m.away}</div><div class="label">Top 5 scores du modèle · probabilités estimées</div><div class="scores">${m.predictions.map(p=>`<div class="score"><b>${p.score}</b>${p.probability}%</div>`).join('')}</div></article>`).join('')}catch(e){box.innerHTML='<div class="empty">Impossible de joindre le serveur.</div>'}}
-loadMatches();
+const dateInput=document.getElementById('date');
+const now=new Date();dateInput.value=new Date(now.getTime()-now.getTimezoneOffset()*60000).toISOString().slice(0,10);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function loadStatus(){try{const r=await fetch('/api/status');const d=await r.json();document.getElementById('api').textContent=d.provider_configured?'Connectée':'Clé absente';}catch(e){document.getElementById('api').textContent='Indisponible';}}
+async function loadPerformance(){try{const r=await fetch('/api/performance');const d=await r.json();document.getElementById('saved').textContent=d.predictions_saved;document.getElementById('settled').textContent=d.matches_settled;document.getElementById('hit').textContent=d.top1_exact_rate===null?'—':d.top1_exact_rate+'%';}catch(e){}}
+function card(m){const scores=(m.predictions||[]).map(p=>`<div class="score"><b>${esc(p.score)}</b>${Number(p.probability).toFixed(2)}%</div>`).join('');
+const dist=(m.distribution||[]).map(p=>`<div class="dist">${esc(p.score)}<b>${Number(p.probability).toFixed(2)}%</b></div>`).join('');
+const o=m.outcomes||{},eg=m.expected_goals||{},s=m.sample||{};
+return `<article class="match"><div class="matchtop"><span>${esc(m.league)}</span><span>${new Date(m.time).toLocaleString('fr-FR')} · ${esc(m.status)}</span></div>
+<div class="teams">${esc(m.home)} — ${esc(m.away)}</div><span class="pill">${esc(m.model)}</span><span class="pill">Pronostic enregistré</span>
+<div class="label">Top 5 des scores exacts</div><div class="scores">${scores}</div>
+<div class="meta">Buts attendus : ${Number(eg.home||0).toFixed(2)} — ${Number(eg.away||0).toFixed(2)}<br>
+1 : ${Number(o.home_win||0).toFixed(1)}% · N : ${Number(o.draw||0).toFixed(1)}% · 2 : ${Number(o.away_win||0).toFixed(1)}%<br>
+Historique utilisé : ${s.home_history_matches??0} matchs domicile · ${s.away_history_matches??0} matchs extérieur.</div>
+<details class="details"><summary>Afficher la distribution complète des scores</summary><div class="distribution">${dist}</div></details></article>`;
+}
+async function loadMatches(){const box=document.getElementById('matches');box.innerHTML='<div class="empty">Analyse des équipes et récupération des rencontres…</div>';try{const d=dateInput.value;const r=await fetch('/api/fixtures?date='+encodeURIComponent(d));const data=await r.json();document.getElementById('notice').textContent=data.notice||'Données chargées.';const matches=data.fixtures||[];document.getElementById('count').textContent=matches.length+' match(s)';box.innerHTML=matches.length?matches.map(card).join(''):'<div class="empty">Aucune rencontre à venir disponible pour cette date. Vérifiez la clé API et le quota du fournisseur.</div>';await loadPerformance();}catch(e){box.innerHTML='<div class="empty">Impossible de joindre le serveur.</div>';document.getElementById('notice').textContent='Erreur de communication avec le serveur.';}}
+loadStatus();loadPerformance();loadMatches();
 </script></body></html>

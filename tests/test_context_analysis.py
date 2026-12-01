@@ -1,5 +1,6 @@
 import unittest
 
+import app
 from context_analysis import derive_match_context
 
 
@@ -33,6 +34,14 @@ class MatchContextTests(unittest.TestCase):
         self.assertEqual(result["rest_and_schedule"]["home"]["days_since_last_recorded_match"], 6)
         self.assertEqual(result["rest_and_schedule"]["away"]["days_since_last_recorded_match"], 4)
         self.assertEqual(result["rest_and_schedule"]["away"]["matches_last_14_days"], 2)
+
+
+    def test_prediction_payload_contains_match_context(self):
+        prediction = app.make_prediction(
+            self.rows, "Home FC", "Away FC", "2026-12-01", "league.one"
+        )
+        self.assertEqual(prediction["context"]["standings"]["home"]["position"], 1)
+        self.assertEqual(prediction["context"]["head_to_head"]["matches_available"], 1)
 
     def test_head_to_head_is_normalized_to_upcoming_fixture_order(self):
         result = derive_match_context(

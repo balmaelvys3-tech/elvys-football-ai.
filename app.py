@@ -650,7 +650,8 @@ def fixtures(date: Optional[str] = Query(default=None)):
                 "outcomes": locked.get("outcomes", {}),
                 "model": locked.get("model", "Version précédente"),
                 "locked_at": saved["created_at"],
-                "sample": locked.get("sample", {})
+                "sample": locked.get("sample", {}),
+                "markets": locked.get("markets", {})
             })
 
         out.sort(key=lambda x: x["time"])

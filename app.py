@@ -542,8 +542,10 @@ def settle_from_results(results):
 
     with _db_lock, db() as conn:
         pending = conn.execute("""
-            SELECT fixture_id,kickoff,league,home,away
-            FROM predictions WHERE settled=0
+            SELECT p.fixture_id,p.kickoff,p.league,p.home,p.away,p.settled
+            FROM predictions p
+            LEFT JOIN prediction_settlements s ON s.fixture_id=p.fixture_id
+            WHERE p.settled=0 OR s.fixture_id IS NULL
         """).fetchall()
 
         result_index = {}
@@ -570,11 +572,13 @@ def settle_from_results(results):
             if match is None:
                 continue
             score, result = match
-            conn.execute("""
-                UPDATE predictions
-                SET home_goals=?, away_goals=?, settled=1
-                WHERE fixture_id=? AND settled=0
-            """, (score[0], score[1], item["fixture_id"]))
+            if not item["settled"]:
+                conn.execute("""
+                    UPDATE predictions
+                    SET home_goals=?, away_goals=?, settled=1
+                    WHERE fixture_id=? AND settled=0
+                """, (score[0], score[1], item["fixture_id"]))
+                settled += 1
             conn.execute("""
                 INSERT OR REPLACE INTO prediction_settlements
                 (fixture_id,result_json,settled_at) VALUES (?,?,?)
@@ -582,7 +586,6 @@ def settle_from_results(results):
                 item["fixture_id"], json.dumps(result, ensure_ascii=False),
                 datetime.now(timezone.utc).isoformat()
             ))
-            settled += 1
     return settled
 
 

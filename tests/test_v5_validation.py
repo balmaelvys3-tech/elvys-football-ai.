@@ -175,6 +175,28 @@ class LiveScoreboardParserTests(unittest.TestCase):
         for state in ("pre", "post"):
             self.assertFalse(app._is_espn_event_live({"status":{"type":{"state":state}}}))
 
+    def test_finished_status_requires_final_numeric_score(self):
+        event = {"status":{"type":{"state":"post"}},"competitions":[{"competitors":[
+            {"homeAway":"home","score":"3","team":{"displayName":"Home FC"}},
+            {"homeAway":"away","score":"1","team":{"displayName":"Away FC"}}
+        ]}]}
+        self.assertTrue(app._is_espn_event_finished(event))
+        event["competitions"][0]["competitors"][1]["score"] = "—"
+        self.assertFalse(app._is_espn_event_finished(event))
+
+    def test_parses_finished_events_separately_from_live(self):
+        payload = {"events":[{"id":"final-1","date":"2026-12-01T17:00:00Z",
+            "status":{"type":{"state":"post","detail":"Final"}},
+            "competitions":[{"competitors":[
+                {"homeAway":"home","score":"3","team":{"displayName":"Home FC"}},
+                {"homeAway":"away","score":"1","team":{"displayName":"Away FC"}}
+            ]}]}]}
+        finished = app._parse_espn_finished_events(payload, "Test League", "ESPN test")
+        self.assertEqual(len(finished), 1)
+        self.assertEqual(finished[0]["actual_score"], "3-1")
+        self.assertEqual(finished[0]["date"], "2026-12-01")
+        self.assertEqual(app._parse_espn_live_events(payload, "Test League", "ESPN test"), [])
+
     def test_parses_score_and_clock(self):
         payload = {"events":[{"id":"123","date":"2026-12-01T17:00:00Z",
             "status":{"type":{"state":"in","displayClock":"71:00","detail":"2nd Half"}},

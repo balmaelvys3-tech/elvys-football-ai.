@@ -1220,6 +1220,35 @@ def live_matches():
             _live_cache["payload"] = result
     return result
 
+@app.get("/api/predictions/history")
+def prediction_history():
+    """Historique des pronostics enregistrés avant le coup d'envoi."""
+    try:
+        _, result_paths = data_tree()
+        result_map, errors = fetch_many(result_paths)
+        all_results = []
+        for path, rows in result_map.items():
+            league = league_from_path(path)
+            for row in rows:
+                row["_league"] = league
+                all_results.append(row)
+        settled_now = settle_from_results(all_results)
+        with db() as conn:
+            rows = conn.execute("""SELECT fixture_id,kickoff,league,home,away,prediction_json,created_at,home_goals,away_goals,settled FROM predictions ORDER BY kickoff DESC, created_at DESC""").fetchall()
+        history = []
+        for row in rows:
+            try: prediction = json.loads(row["prediction_json"] or "{}")
+            except (TypeError, ValueError): prediction = {}
+            top = prediction.get("top_scores") or []
+            predicted = top[0].get("score") if top else None
+            done = bool(row["settled"])
+            actual = str(row["home_goals"])+"-"+str(row["away_goals"]) if done and row["home_goals"] is not None and row["away_goals"] is not None else None
+            hit = (predicted == actual) if done and predicted and actual else None
+            history.append({"fixture_id":row["fixture_id"],"date":(row["kickoff"] or "")[:10],"kickoff":row["kickoff"],"league":row["league"],"home":row["home"],"away":row["away"],"predicted_score":predicted,"actual_score":actual,"status":("VALIDÉ" if hit else "PERDU") if done else "EN ATTENTE","exact_hit":hit,"prediction_locked_at":row["created_at"]})
+        return {"count":len(history),"validated":sum(1 for x in history if x["status"]=="VALIDÉ"),"lost":sum(1 for x in history if x["status"]=="PERDU"),"pending":sum(1 for x in history if x["status"]=="EN ATTENTE"),"settled_now":settled_now,"matches":history,"data_warnings":errors[:8]}
+    except Exception:
+        log.exception("Prediction history failed")
+        raise HTTPException(status_code=502, detail="Historique des pronostics temporairement indisponible.")
 @app.get("/api/performance")
 def performance():
     with db() as conn:

@@ -19,7 +19,7 @@ from fastapi.responses import HTMLResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 
 APP_TITLE = "ELVYS FOOTBALL AI"
-APP_VERSION = "4.0.0"
+APP_VERSION = "5.0.0"
 DATA_REPO = "oladeeayo/open-matchday"
 DATA_BRANCH = "master"
 SEASON_CODE = os.getenv("OPEN_MATCHDAY_SEASON", "2627")
@@ -55,7 +55,7 @@ def cached_get(url: str) -> bytes:
     response = requests.get(
         url,
         timeout=REQUEST_TIMEOUT,
-        headers={"User-Agent": "ELVYS-FOOTBALL-AI/4.0 (personal non-commercial project)"}
+        headers={"User-Agent": "ELVYS-FOOTBALL-AI/5.0 (personal non-commercial project)"}
     )
     response.raise_for_status()
     content = response.content
@@ -540,13 +540,13 @@ def status():
             "FootballPredictions.net": "not_connected",
             "BettingClosed": "not_connected"
         },
-        "model": "ELVYS Poisson-Elo V4.0",
+        "model": "ELVYS Poisson-Elo V4.0 · interface V5.0",
         "history_matches_per_team": HISTORY_MATCHES,
         "database": "SQLite",
         "season": SEASON_CODE,
         "download_workers": MAX_WORKERS,
         "cache_seconds": CACHE_SECONDS,
-        "note": "V4 ajoute pondération temporelle, référence de ligue et ratings Elo. Les sources externes restent non connectées.",
+        "note": "Interface V5 avec historique des résultats. Moteur statistique Poisson-Elo V4. Les sources externes restent non connectées.",
         "error": error
     }
 
@@ -811,11 +811,11 @@ LIVE_LEAGUES = {
     "mex.1": "Mexique · Liga MX",
     "arg.1": "Argentine · Liga Profesional",
     "sco.1": "Écosse · Premiership",
-"caf.nations": "Afrique · Coupe d'Afrique des Nations",
-"caf.nations_qual": "Afrique · Qualifications CAN",
-"caf.champions": "Afrique · Ligue des champions CAF",
-"caf.confed": "Afrique · Coupe de la Confédération CAF",
-"rsa.1": "Afrique du Sud · Premier League",
+    "caf.nations": "Afrique · Coupe d'Afrique des Nations",
+    "caf.nations_qual": "Afrique · Qualifications CAN",
+    "caf.champions": "Afrique · Ligue des champions CAF",
+    "caf.confed": "Afrique · Coupe de la Confédération CAF",
+    "rsa.1": "Afrique du Sud · Premier League",
 
 
 }

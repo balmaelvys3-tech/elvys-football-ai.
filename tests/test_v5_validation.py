@@ -171,7 +171,7 @@ class FrontendContractTests(unittest.TestCase):
             'id="performanceDetails"', 'id="top5Hit"', 'id="outcomeHit"',
             'id="scoreLogLoss"', 'id="outcomeBrier"', 'id="performanceCoverage"', 'id="leaguePerformance"', 'id="probabilityCalibration"', 'id="monthlyPerformance"', 'id="dataQuality"', 'function loadDataQuality', 'Tirs cadrés disponibles',
             "function metricValue", "function loadPerformance", "function loadLeaguePerformance", "function loadProbabilityCalibration", "function loadMonthlyPerformance", "function loadDataQuality",
-            "function resultCard", "function loadResults"
+            "function resultCard", "function loadResults", "Historique insuffisant", "data_quality"
         ):
             with self.subTest(expected=expected):
                 self.assertIn(expected, html)
@@ -504,6 +504,33 @@ class PerformanceMetricsTests(unittest.TestCase):
         self.assertEqual(october["top1_accuracy"], 100.0)
         self.assertEqual(november["month"], "2026-11")
         self.assertEqual(november["outcome_accuracy"], 100.0)
+
+
+
+class PredictionQualityGateTests(unittest.TestCase):
+    def test_blocks_fixture_when_both_teams_and_league_have_no_useful_history(self):
+        quality = app.assess_prediction_quality({
+            "home_history_matches": 0, "away_history_matches": 0,
+            "league_matches_used": 2, "elo_matches_used": 2
+        })
+        self.assertFalse(quality["eligible"])
+        self.assertEqual(quality["status"], "insufficient")
+
+    def test_allows_limited_sample_but_labels_it_weak(self):
+        quality = app.assess_prediction_quality({
+            "home_history_matches": 1, "away_history_matches": 0,
+            "league_matches_used": 4, "elo_matches_used": 4
+        })
+        self.assertTrue(quality["eligible"])
+        self.assertEqual(quality["status"], "weak")
+
+    def test_marks_sufficient_history_as_good(self):
+        quality = app.assess_prediction_quality({
+            "home_history_matches": 6, "away_history_matches": 5,
+            "league_matches_used": 18, "elo_matches_used": 18
+        })
+        self.assertTrue(quality["eligible"])
+        self.assertEqual(quality["status"], "good")
 
 
 if __name__ == "__main__":

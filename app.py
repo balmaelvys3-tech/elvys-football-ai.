@@ -702,6 +702,13 @@ LIVE_LEAGUES = {
     "mex.1": "Mexique · Liga MX",
     "arg.1": "Argentine · Liga Profesional",
     "sco.1": "Écosse · Premiership",
+"caf.nations": "Afrique · Coupe d'Afrique des Nations",
+"caf.nations_qual": "Afrique · Qualifications CAN",
+"caf.champions": "Afrique · Ligue des champions CAF",
+"caf.confed": "Afrique · Coupe de la Confédération CAF",
+"rsa.1": "Afrique du Sud · Premier League",
+"nga.1": "Nigeria · Premier League",
+"gha.1": "Ghana · Premier League",
 }
 _live_cache = {"at": 0.0, "payload": None}
 _live_lock = threading.Lock()

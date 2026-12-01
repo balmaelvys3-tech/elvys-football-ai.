@@ -684,6 +684,94 @@ def fixtures(date: Optional[str] = Query(default=None)):
             "error": str(exc)[:200]
         }
 
+# --- SCORES EN DIRECT ESPN : à ajouter dans app.py, juste avant @app.get("/api/performance") ---
+# Source publique non officielle ESPN. Pas de clé API, mais aucune garantie de disponibilité/couverture.
+LIVE_LEAGUES = {
+    "eng.1": "Angleterre · Premier League",
+    "eng.2": "Angleterre · Championship",
+    "esp.1": "Espagne · La Liga",
+    "ger.1": "Allemagne · Bundesliga",
+    "ita.1": "Italie · Serie A",
+    "fra.1": "France · Ligue 1",
+    "uefa.champions": "UEFA · Ligue des champions",
+    "uefa.europa": "UEFA · Ligue Europa",
+    "por.1": "Portugal · Primeira Liga",
+    "ned.1": "Pays-Bas · Eredivisie",
+    "usa.1": "États-Unis · MLS",
+    "bra.1": "Brésil · Serie A",
+    "mex.1": "Mexique · Liga MX",
+    "arg.1": "Argentine · Liga Profesional",
+    "sco.1": "Écosse · Premiership",
+}
+_live_cache = {"at": 0.0, "payload": None}
+_live_lock = threading.Lock()
+
+@app.get("/api/live")
+def live_matches():
+    now = time.time()
+    with _live_lock:
+        if _live_cache["payload"] is not None and now - _live_cache["at"] < 30:
+            return _live_cache["payload"]
+
+    games = []
+    errors = []
+    headers = {"User-Agent": "Mozilla/5.0 (compatible; ELVYS-FOOTBALL-AI/1.0)"}
+
+    def fetch_scoreboard(item):
+        slug, league_name = item
+        url = f"https://site.api.espn.com/apis/site/v2/sports/soccer/{slug}/scoreboard"
+        response = requests.get(url, timeout=12, headers=headers)
+        response.raise_for_status()
+        return slug, league_name, response.json()
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        futures = {pool.submit(fetch_scoreboard, item): item for item in LIVE_LEAGUES.items()}
+        for future in as_completed(futures):
+            slug, league_name = futures[future]
+            try:
+                _, _, payload = future.result()
+                for event in payload.get("events", []):
+                    status = event.get("status", {}).get("type", {})
+                    state = str(status.get("state", "")).lower()
+                    if state != "in":
+                        continue
+                    competition = (event.get("competitions") or [{}])[0]
+                    competitors = competition.get("competitors") or []
+                    home = next((x for x in competitors if x.get("homeAway") == "home"), {})
+                    away = next((x for x in competitors if x.get("homeAway") == "away"), {})
+                    home_team = (home.get("team") or {}).get("displayName", "Domicile")
+                    away_team = (away.get("team") or {}).get("displayName", "Extérieur")
+                    clock = status.get("displayClock") or ""
+                    period = status.get("period")
+                    detail = status.get("detail") or status.get("shortDetail") or "Match en cours"
+                    games.append({
+                        "id": str(event.get("id", "")),
+                        "league": league_name,
+                        "home": home_team,
+                        "away": away_team,
+                        "home_score": home.get("score", "—"),
+                        "away_score": away.get("score", "—"),
+                        "minute": clock or (f"Période {period}" if period else "En cours"),
+                        "status": detail,
+                        "detail": detail,
+                        "date": event.get("date")
+                    })
+            except Exception as exc:
+                errors.append(f"{slug}: {str(exc)[:100]}")
+
+    games.sort(key=lambda x: x.get("date") or "")
+    result = {
+        "provider": "ESPN public scoreboard (non officiel)",
+        "matches": games,
+        "count": len(games),
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+        "warning": "Couverture partielle : les championnats non listés ou non suivis par ESPN peuvent manquer.",
+        "source_errors": errors[:5]
+    }
+    with _live_lock:
+        _live_cache["at"] = time.time()
+        _live_cache["payload"] = result
+    return result
 
 @app.get("/api/performance")
 def performance():

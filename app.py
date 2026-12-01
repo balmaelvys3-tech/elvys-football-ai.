@@ -87,19 +87,19 @@ class PostgresCursor:
     def execute(self, query, params=()):
         sql = query
         ignore_insert = bool(re.match(
-            r"\s*INSERT\\s+OR\\s+IGNORE\\s+INTO\\s+predictions\\b",
+            r"\s*INSERT\s+OR\s+IGNORE\s+INTO\s+predictions\b",
             sql, flags=re.IGNORECASE
         ))
         replace_settlement = bool(re.match(
-            r"\s*INSERT\\s+OR\\s+REPLACE\\s+INTO\\s+prediction_settlements\\b",
+            r"\s*INSERT\s+OR\s+REPLACE\s+INTO\s+prediction_settlements\b",
             sql, flags=re.IGNORECASE
         ))
         sql = re.sub(
-            r"^(\\s*INSERT)\\s+OR\\s+IGNORE(\\s+INTO\\s+predictions\\b)",
+            r"^(\s*INSERT)\s+OR\s+IGNORE(\s+INTO\s+predictions\b)",
             r"\1\2", sql, flags=re.IGNORECASE
         )
         sql = re.sub(
-            r"^(\\s*INSERT)\\s+OR\\s+REPLACE(\\s+INTO\\s+prediction_settlements\\b)",
+            r"^(\s*INSERT)\s+OR\s+REPLACE(\s+INTO\s+prediction_settlements\b)",
             r"\1\2", sql, flags=re.IGNORECASE
         )
         sql = sql.replace("?", "%s")

@@ -107,6 +107,9 @@ class FrontendContractTests(unittest.TestCase):
         for expected in (
             'id="resultsPanel"', 'id="resultsDate"', 'id="resultsMatches"',
             'id="livePanel"', 'id="liveMatches"', "/api/results?date=",
+            'id="performanceDetails"', 'id="top5Hit"', 'id="outcomeHit"',
+            'id="scoreLogLoss"', 'id="outcomeBrier"', 'id="performanceCoverage"',
+            "function metricValue", "function loadPerformance",
             "function resultCard", "function loadResults"
         ):
             with self.subTest(expected=expected):

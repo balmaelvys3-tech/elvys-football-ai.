@@ -228,5 +228,53 @@ class V5ApiRegressionTests(unittest.TestCase):
 
 
 
+class PerformanceMetricsTests(unittest.TestCase):
+    def setUp(self):
+        handle, self.db_path = tempfile.mkstemp(suffix=".sqlite3")
+        os.close(handle)
+        self.old_db_path = app.DB_PATH
+        app.DB_PATH = self.db_path
+        app.init_db()
+
+    def tearDown(self):
+        app.DB_PATH = self.old_db_path
+        try:
+            os.remove(self.db_path)
+        except FileNotFoundError:
+            pass
+
+    def test_top_five_metric_uses_full_distribution_but_top_one_stays_unique(self):
+        distribution = [
+            {"score": "2-0", "probability": 30.0},
+            {"score": "1-0", "probability": 20.0},
+            {"score": "1-1", "probability": 15.0},
+            {"score": "0-1", "probability": 10.0},
+            {"score": "2-1", "probability": 8.0},
+            {"score": "0-0", "probability": 7.0}
+        ]
+        prediction = {
+            "top_scores": [{"score": "2-0", "probability": 30.0}],
+            "distribution": distribution,
+            "outcomes": {"home_win": 60.0, "draw": 20.0, "away_win": 20.0}
+        }
+        with app.db() as conn:
+            conn.execute("""
+                INSERT INTO predictions (
+                    fixture_id,kickoff,league,home,away,prediction_json,
+                    created_at,home_goals,away_goals,settled
+                ) VALUES (?,?,?,?,?,?,?,?,?,1)
+            """, (
+                "metric-fixture", "2026-12-01T12:00:00Z", "test.league",
+                "Home", "Away", json.dumps(prediction),
+                "2026-12-01T10:00:00Z", 0, 1
+            ))
+
+        metrics = app.performance()
+        self.assertEqual(metrics["top1_exact_hits"], 0)
+        self.assertEqual(metrics["top5_exact_hits"], 1)
+        self.assertEqual(metrics["top5_exact_rate"], 100.0)
+        self.assertEqual(metrics["matches_settled"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()

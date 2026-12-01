@@ -19,20 +19,25 @@ from fastapi.responses import HTMLResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 
 APP_TITLE = "ELVYS FOOTBALL AI"
+APP_VERSION = "4.0.0"
 DATA_REPO = "oladeeayo/open-matchday"
 DATA_BRANCH = "master"
 SEASON_CODE = os.getenv("OPEN_MATCHDAY_SEASON", "2627")
 DB_PATH = os.getenv("DATABASE_PATH", "elvys_football_ai.db")
-HISTORY_MATCHES = max(3, min(20, int(os.getenv("HISTORY_MATCHES", "10"))))
-MAX_GOALS = 7
+HISTORY_MATCHES = max(5, min(20, int(os.getenv("HISTORY_MATCHES", "12"))))
+MAX_GOALS = 8
 CACHE_SECONDS = max(300, int(os.getenv("CACHE_SECONDS", "21600")))
 REQUEST_TIMEOUT = 25
 MAX_WORKERS = max(4, min(16, int(os.getenv("DOWNLOAD_WORKERS", "12"))))
+ELO_INITIAL = 1500.0
+ELO_K = 22.0
+HOME_ELO_ADVANTAGE = 55.0
+RECENCY_HALF_LIFE_DAYS = 75.0
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("elvys")
 
-app = FastAPI(title=APP_TITLE, version="3.1.0")
+app = FastAPI(title=APP_TITLE, version=APP_VERSION)
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
 _cache = {}
@@ -41,7 +46,6 @@ _db_lock = threading.Lock()
 
 
 def cached_get(url: str) -> bytes:
-    """Téléchargement HTTP avec cache mémoire protégé contre les accès concurrents."""
     now = time.time()
     with _cache_lock:
         item = _cache.get(url)
@@ -51,7 +55,7 @@ def cached_get(url: str) -> bytes:
     response = requests.get(
         url,
         timeout=REQUEST_TIMEOUT,
-        headers={"User-Agent": "ELVYS-FOOTBALL-AI/3.1 (personal non-commercial project)"}
+        headers={"User-Agent": "ELVYS-FOOTBALL-AI/4.0 (personal non-commercial project)"}
     )
     response.raise_for_status()
     content = response.content
@@ -128,10 +132,7 @@ def csv_rows(path):
 
 
 def fetch_many(paths):
-    """Télécharge plusieurs CSV en parallèle et retourne lignes + erreurs."""
-    output = {}
-    errors = []
-
+    output, errors = {}, []
     if not paths:
         return output, errors
 
@@ -144,7 +145,6 @@ def fetch_many(paths):
             except Exception as exc:
                 errors.append(f"{path}: {str(exc)[:120]}")
                 log.warning("CSV indisponible %s: %s", path, exc)
-
     return output, errors
 
 
@@ -164,17 +164,40 @@ def valid_score(row):
         return None
 
 
+def parse_date(row):
+    try:
+        return datetime.strptime((row.get("date") or "")[:10], "%Y-%m-%d").date()
+    except ValueError:
+        return None
+
+
+def weighted_mean(values, default):
+    if not values:
+        return default
+    denominator = sum(weight for _, weight in values)
+    if denominator <= 0:
+        return default
+    return sum(value * weight for value, weight in values) / denominator
+
+
+def recency_weight(match_date, target_date):
+    age = max(0, (target_date - match_date).days)
+    return math.exp(-math.log(2) * age / RECENCY_HALF_LIFE_DAYS)
+
+
 def team_history(results, team, before_date, league):
-    """Historique limité à la même compétition pour éviter les mélanges."""
     key = normalize_name(team)
     history = []
+    try:
+        target_date = datetime.strptime(before_date[:10], "%Y-%m-%d").date()
+    except ValueError:
+        target_date = datetime.now(timezone.utc).date()
 
     for row in results:
         if row.get("_league") != league:
             continue
-
-        date = (row.get("date") or "")[:10]
-        if not date or date >= before_date:
+        match_day = parse_date(row)
+        if not match_day or match_day >= target_date:
             continue
 
         home_key = normalize_name(row.get("home"))
@@ -188,61 +211,156 @@ def team_history(results, team, before_date, league):
 
         hg, ag = score
         is_home = home_key == key
+        opponent = row.get("away") if is_home else row.get("home")
         history.append({
-            "date": date,
+            "date": match_day,
             "is_home": is_home,
             "scored": hg if is_home else ag,
             "conceded": ag if is_home else hg,
+            "opponent": opponent,
+            "home_team": row.get("home"),
+            "away_team": row.get("away"),
+            "home_goals": hg,
+            "away_goals": ag
         })
 
     history.sort(key=lambda x: x["date"], reverse=True)
     return history[:HISTORY_MATCHES]
 
 
+def league_baseline(results, league, before_date):
+    try:
+        target_date = datetime.strptime(before_date[:10], "%Y-%m-%d").date()
+    except ValueError:
+        target_date = datetime.now(timezone.utc).date()
+
+    home_goals, away_goals = [], []
+    for row in results:
+        if row.get("_league") != league:
+            continue
+        match_day = parse_date(row)
+        score = valid_score(row)
+        if not match_day or match_day >= target_date or score is None:
+            continue
+        home_goals.append(score[0])
+        away_goals.append(score[1])
+
+    # Shrink league estimates toward broad football defaults when sample is small.
+    n = len(home_goals)
+    prior_weight = max(0.0, 8.0 - n) / 8.0
+    home_avg = mean(home_goals, 1.45) if home_goals else 1.45
+    away_avg = mean(away_goals, 1.15) if away_goals else 1.15
+    home_avg = (1 - prior_weight) * home_avg + prior_weight * 1.45
+    away_avg = (1 - prior_weight) * away_avg + prior_weight * 1.15
+    return max(0.65, min(2.2, home_avg)), max(0.55, min(1.9, away_avg)), n
+
+
 def mean(values, default):
     return sum(values) / len(values) if values else default
 
 
-def estimate_rates(home_history, away_history):
-    home_split = [x for x in home_history if x["is_home"]]
-    away_split = [x for x in away_history if not x["is_home"]]
+def elo_ratings(results, league, before_date):
+    """Ratings Elo calculés uniquement avec les résultats antérieurs au match."""
+    try:
+        target_date = datetime.strptime(before_date[:10], "%Y-%m-%d").date()
+    except ValueError:
+        target_date = datetime.now(timezone.utc).date()
 
-    h_attack = mean(
-        [x["scored"] for x in home_split],
-        mean([x["scored"] for x in home_history], 1.35)
-    )
-    h_defence = mean(
-        [x["conceded"] for x in home_split],
-        mean([x["conceded"] for x in home_history], 1.20)
-    )
-    a_attack = mean(
-        [x["scored"] for x in away_split],
-        mean([x["scored"] for x in away_history], 1.10)
-    )
-    a_defence = mean(
-        [x["conceded"] for x in away_split],
-        mean([x["conceded"] for x in away_history], 1.35)
-    )
+    matches = []
+    for row in results:
+        if row.get("_league") != league:
+            continue
+        day = parse_date(row)
+        score = valid_score(row)
+        home = normalize_name(row.get("home"))
+        away = normalize_name(row.get("away"))
+        if day and day < target_date and score is not None and home and away:
+            matches.append((day, home, away, score[0], score[1]))
 
-    hn = len(home_split) if home_split else len(home_history)
-    an = len(away_split) if away_split else len(away_history)
-    hw, aw = min(0.75, hn / 10), min(0.75, an / 10)
+    matches.sort(key=lambda x: x[0])
+    ratings = {}
+    for _, home, away, hg, ag in matches:
+        rh = ratings.get(home, ELO_INITIAL)
+        ra = ratings.get(away, ELO_INITIAL)
+        expected_home = 1.0 / (1.0 + 10.0 ** (-(rh + HOME_ELO_ADVANTAGE - ra) / 400.0))
+        if hg > ag:
+            actual_home = 1.0
+        elif hg == ag:
+            actual_home = 0.5
+        else:
+            actual_home = 0.0
+        goal_factor = min(1.6, 1.0 + 0.12 * abs(hg - ag))
+        change = ELO_K * goal_factor * (actual_home - expected_home)
+        ratings[home] = rh + change
+        ratings[away] = ra - change
+    return ratings, len(matches)
 
-    h_attack = hw * h_attack + (1 - hw) * 1.45
-    h_defence = hw * h_defence + (1 - hw) * 1.20
-    a_attack = aw * a_attack + (1 - aw) * 1.10
-    a_defence = aw * a_defence + (1 - aw) * 1.45
 
-    lh = max(0.20, min(3.8, h_attack * a_defence / 1.35))
-    la = max(0.20, min(3.5, a_attack * h_defence / 1.35))
+def estimate_rates(home_history, away_history, results, league, match_date, home, away):
+    home_avg, away_avg, league_matches = league_baseline(results, league, match_date)
+    ratings, elo_matches = elo_ratings(results, league, match_date)
 
-    return round(lh, 3), round(la, 3), {
+    def weighted_stats(history, is_home):
+        selected = [x for x in history if x["is_home"] == is_home]
+        if len(selected) < 3:
+            selected = history
+        target = datetime.strptime(match_date[:10], "%Y-%m-%d").date()
+        scored = []
+        conceded = []
+        for item in selected:
+            weight = recency_weight(item["date"], target)
+            scored.append((item["scored"], weight))
+            conceded.append((item["conceded"], weight))
+        return (
+            weighted_mean(scored, home_avg if is_home else away_avg),
+            weighted_mean(conceded, away_avg if is_home else home_avg),
+            len(selected)
+        )
+
+    h_attack, h_conceded, hn = weighted_stats(home_history, True)
+    a_attack, a_conceded, an = weighted_stats(away_history, False)
+
+    # Force relative d'attaque/défense, avec régression vers la moyenne de la ligue.
+    h_attack_strength = h_attack / max(0.5, home_avg)
+    h_defence_strength = h_conceded / max(0.5, away_avg)
+    a_attack_strength = a_attack / max(0.5, away_avg)
+    a_defence_strength = a_conceded / max(0.5, home_avg)
+
+    h_conf = min(0.82, len(home_history) / 12.0)
+    a_conf = min(0.82, len(away_history) / 12.0)
+
+    h_attack_strength = 1 + h_conf * (h_attack_strength - 1)
+    h_defence_strength = 1 + h_conf * (h_defence_strength - 1)
+    a_attack_strength = 1 + a_conf * (a_attack_strength - 1)
+    a_defence_strength = 1 + a_conf * (a_defence_strength - 1)
+
+    lambda_home = home_avg * h_attack_strength * a_defence_strength
+    lambda_away = away_avg * a_attack_strength * h_defence_strength
+
+    home_elo = ratings.get(normalize_name(home), ELO_INITIAL)
+    away_elo = ratings.get(normalize_name(away), ELO_INITIAL)
+    elo_difference = max(-250.0, min(250.0, home_elo - away_elo))
+    elo_factor = 10.0 ** (elo_difference / 400.0)
+    elo_home_share = elo_factor / (1.0 + elo_factor)
+    elo_adjustment = (elo_home_share - 0.5) * 0.22
+    lambda_home *= (1.0 + elo_adjustment)
+    lambda_away *= (1.0 - elo_adjustment)
+
+    lambda_home = max(0.20, min(3.8, lambda_home))
+    lambda_away = max(0.20, min(3.5, lambda_away))
+
+    return round(lambda_home, 3), round(lambda_away, 3), {
         "home_history_matches": len(home_history),
         "away_history_matches": len(away_history),
-        "home_split_matches": len(home_split),
-        "away_split_matches": len(away_split),
+        "home_split_matches_used": hn,
+        "away_split_matches_used": an,
+        "league_matches_used": league_matches,
+        "elo_matches_used": elo_matches,
+        "home_elo": round(home_elo, 1),
+        "away_elo": round(away_elo, 1),
         "league_scope": "same_competition",
-        "method": "Poisson indépendant ajusté aux derniers résultats de la même compétition"
+        "method": "Forme pondérée dans le temps + moyennes de ligue + Elo + Poisson-Dixon-Coles",
+        "recency_half_life_days": RECENCY_HALF_LIFE_DAYS
     }
 
 
@@ -252,19 +370,20 @@ def poisson(k, lam):
 
 def score_distribution(lh, la):
     matrix = []
-    rho = -0.06
+    rho = -0.055
 
     for h in range(MAX_GOALS + 1):
         for a in range(MAX_GOALS + 1):
             p = poisson(h, lh) * poisson(a, la)
+            # Correction Dixon-Coles des quatre scores faibles.
             if h == 0 and a == 0:
-                p *= max(0.80, 1 - lh * la * rho)
+                p *= max(0.70, 1 - lh * la * rho)
             elif h == 0 and a == 1:
-                p *= max(0.80, 1 + lh * rho)
+                p *= max(0.70, 1 + lh * rho)
             elif h == 1 and a == 0:
-                p *= max(0.80, 1 + la * rho)
+                p *= max(0.70, 1 + la * rho)
             elif h == 1 and a == 1:
-                p *= max(0.80, 1 - rho)
+                p *= max(0.70, 1 - rho)
 
             matrix.append({
                 "score": f"{h}-{a}",
@@ -273,10 +392,9 @@ def score_distribution(lh, la):
                 "probability": p
             })
 
-    total = sum(x["probability"] for x in matrix) or 1
+    total = sum(x["probability"] for x in matrix) or 1.0
     for item in matrix:
-        item["probability"] = round(item["probability"] / total * 100, 3)
-
+        item["probability"] = round(item["probability"] / total * 100, 4)
     matrix.sort(key=lambda x: x["probability"], reverse=True)
     return matrix
 
@@ -284,7 +402,9 @@ def score_distribution(lh, la):
 def make_prediction(results, home, away, match_date, league):
     home_hist = team_history(results, home, match_date, league)
     away_hist = team_history(results, away, match_date, league)
-    lh, la, sample = estimate_rates(home_hist, away_hist)
+    lh, la, sample = estimate_rates(
+        home_hist, away_hist, results, league, match_date, home, away
+    )
     dist = score_distribution(lh, la)
 
     home_win = sum(x["probability"] for x in dist if x["home_goals"] > x["away_goals"])
@@ -304,7 +424,7 @@ def make_prediction(results, home, away, match_date, league):
             "away_win": round(away_win, 2)
         },
         "sample": sample,
-        "model": "ELVYS Poisson dynamique v3.1 — Open Matchday"
+        "model": "ELVYS Poisson-Elo V4.0 — Open Matchday"
     }
 
 
@@ -314,6 +434,7 @@ def fixture_key(league, date, home, away):
 
 
 def save_prediction(fid, kickoff, league, home, away, prediction):
+    # INSERT OR IGNORE protège le pronostic initial : pas de réécriture après coup d'envoi.
     with _db_lock, db() as conn:
         conn.execute("""
         INSERT OR IGNORE INTO predictions
@@ -345,7 +466,6 @@ def settle_from_results(results):
             FROM predictions WHERE settled=0
         """).fetchall()
 
-        # Index des résultats pour éviter une double boucle coûteuse.
         result_index = {}
         for row in results:
             score = valid_score(row)
@@ -375,15 +495,11 @@ def settle_from_results(results):
                 WHERE fixture_id=? AND settled=0
             """, (score[0], score[1], item["fixture_id"]))
             settled += 1
-
     return settled
 
 
 def load_results_for_leagues(result_paths, leagues):
-    selected = [
-        path for path in result_paths
-        if league_from_path(path) in leagues
-    ]
+    selected = [path for path in result_paths if league_from_path(path) in leagues]
     csv_map, errors = fetch_many(selected)
     rows = []
     for path, data in csv_map.items():
@@ -401,7 +517,7 @@ def home():
 
 @app.get("/health")
 def health():
-    return {"ok": True, "version": "3.1.0", "provider": "Open Matchday"}
+    return {"ok": True, "version": APP_VERSION, "provider": "Open Matchday"}
 
 
 @app.get("/api/status")
@@ -424,13 +540,13 @@ def status():
             "FootballPredictions.net": "not_connected",
             "BettingClosed": "not_connected"
         },
-        "model": "ELVYS Poisson dynamique v3.1",
+        "model": "ELVYS Poisson-Elo V4.0",
         "history_matches_per_team": HISTORY_MATCHES,
         "database": "SQLite",
         "season": SEASON_CODE,
         "download_workers": MAX_WORKERS,
         "cache_seconds": CACHE_SECONDS,
-        "note": "Les CSV sont téléchargés en parallèle et mis en cache en mémoire. Les historiques sont limités aux compétitions des matchs analysés.",
+        "note": "V4 ajoute pondération temporelle, référence de ligue et ratings Elo. Les sources externes restent non connectées.",
         "error": error
     }
 
@@ -456,7 +572,6 @@ def competitions():
 @app.get("/api/fixtures")
 def fixtures(date: Optional[str] = Query(default=None)):
     date = date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
-
     try:
         datetime.strptime(date, "%Y-%m-%d")
     except ValueError:
@@ -467,8 +582,6 @@ def fixtures(date: Optional[str] = Query(default=None)):
 
     try:
         fixture_paths, result_paths = data_tree()
-
-        # Étape 1 : récupérer les fichiers de calendrier en parallèle.
         fixture_map, fixture_errors = fetch_many(fixture_paths)
 
         todays = []
@@ -479,11 +592,8 @@ def fixtures(date: Optional[str] = Query(default=None)):
                     row["_league"] = league
                     todays.append(row)
 
-        # Étape 2 : ne télécharger les résultats que des ligues utiles :
-        # ligues ayant des matchs aujourd'hui + ligues avec pronostics à régler.
         relevant_leagues = {row["_league"] for row in todays}
         relevant_leagues.update(pending_leagues())
-
         result_rows, result_errors = load_results_for_leagues(
             result_paths, relevant_leagues
         )
@@ -516,9 +626,7 @@ def fixtures(date: Optional[str] = Query(default=None)):
             prediction = make_prediction(
                 result_rows, home_team, away_team, date, league
             )
-            save_prediction(
-                fid, kickoff, league, home_team, away_team, prediction
-            )
+            save_prediction(fid, kickoff, league, home_team, away_team, prediction)
 
             with db() as conn:
                 saved = conn.execute(
@@ -536,23 +644,21 @@ def fixtures(date: Optional[str] = Query(default=None)):
                 "away": away_team,
                 "predictions": locked["top_scores"],
                 "distribution": locked["distribution"],
-                "expected_goals": locked["expected_goals"],
-                "outcomes": locked["outcomes"],
-                "model": locked["model"],
+                "expected_goals": locked.get("expected_goals", {}),
+                "outcomes": locked.get("outcomes", {}),
+                "model": locked.get("model", "Version précédente"),
                 "locked_at": saved["created_at"],
-                "sample": locked["sample"]
+                "sample": locked.get("sample", {})
             })
 
         out.sort(key=lambda x: x["time"])
-
         return {
             "date": date,
             "fixtures": out,
             "notice": (
-                "Source: Open Matchday. Calendriers téléchargés en parallèle; "
-                "historiques limités aux compétitions concernées. Les pronostics "
-                "sont enregistrés avant le coup d'envoi et ne sont pas écrasés. "
-                "Les sites externes ne sont pas encore connectés."
+                "Source: Open Matchday. Modèle V4 avec pondération temporelle, "
+                "moyennes de compétition et Elo. Les pronostics déjà enregistrés "
+                "restent verrouillés. Les sources externes ne sont pas connectées."
             ),
             "provider": "Open Matchday",
             "competitions_scanned": len(fixture_map),
@@ -589,24 +695,75 @@ def performance():
         total = conn.execute(
             "SELECT COUNT(*) FROM predictions"
         ).fetchone()[0]
+        pending = conn.execute(
+            "SELECT COUNT(*) FROM predictions WHERE settled=0"
+        ).fetchone()[0]
 
-    exact = 0
+    exact_top1 = 0
+    exact_top5 = 0
+    score_log_losses = []
+    outcome_brier_scores = []
+    outcome_hits = 0
+
     for row in rows:
         pred = json.loads(row["prediction_json"])
-        actual = f'{row["home_goals"]}-{row["away_goals"]}'
-        if pred.get("top_scores") and pred["top_scores"][0]["score"] == actual:
-            exact += 1
+        actual_h, actual_a = row["home_goals"], row["away_goals"]
+        actual_score = f"{actual_h}-{actual_a}"
+        top_scores = pred.get("top_scores", [])
+        if top_scores and top_scores[0].get("score") == actual_score:
+            exact_top1 += 1
+        if any(x.get("score") == actual_score for x in top_scores[:5]):
+            exact_top5 += 1
+
+        distribution = pred.get("distribution", [])
+        actual_probability = next(
+            (x.get("probability", 0) for x in distribution
+             if x.get("score") == actual_score),
+            0
+        )
+        score_log_losses.append(-math.log(max(0.0001, actual_probability / 100.0)))
+
+        outcomes = pred.get("outcomes", {})
+        actual_outcome = (
+            "home_win" if actual_h > actual_a
+            else "away_win" if actual_h < actual_a
+            else "draw"
+        )
+        predicted_outcome = max(
+            ("home_win", "draw", "away_win"),
+            key=lambda k: outcomes.get(k, 0)
+        ) if outcomes else None
+        if predicted_outcome == actual_outcome:
+            outcome_hits += 1
+
+        if outcomes:
+            target = {
+                "home_win": 1.0 if actual_outcome == "home_win" else 0.0,
+                "draw": 1.0 if actual_outcome == "draw" else 0.0,
+                "away_win": 1.0 if actual_outcome == "away_win" else 0.0
+            }
+            brier = sum(
+                (outcomes.get(k, 0) / 100.0 - target[k]) ** 2
+                for k in ("home_win", "draw", "away_win")
+            )
+            outcome_brier_scores.append(brier)
 
     n = len(rows)
     return {
         "predictions_saved": total,
+        "predictions_pending": pending,
         "matches_settled": n,
-        "top1_exact_hits": exact,
-        "top1_exact_rate": round(100 * exact / n, 2) if n else None,
+        "top1_exact_hits": exact_top1,
+        "top1_exact_rate": round(100 * exact_top1 / n, 2) if n else None,
+        "top5_exact_hits": exact_top5,
+        "top5_exact_rate": round(100 * exact_top5 / n, 2) if n else None,
+        "outcome_accuracy": round(100 * outcome_hits / n, 2) if n else None,
+        "mean_exact_score_log_loss": round(mean(score_log_losses, 0), 4) if n else None,
+        "outcome_brier_score": round(mean(outcome_brier_scores, 0), 4) if n else None,
         "warning": (
-            "Échantillon encore insuffisant"
+            "Échantillon encore insuffisant : attendre davantage de matchs réglés."
             if n < 100
-            else "Mesure historique descriptive, sans garantie future."
+            else "Mesures historiques descriptives, sans garantie de performance future."
         )
     }
 

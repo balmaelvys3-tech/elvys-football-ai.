@@ -97,6 +97,13 @@ def init_db():
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_predictions_settled ON predictions(settled)"
         )
+        conn.execute("""
+        CREATE TABLE IF NOT EXISTS prediction_settlements (
+            fixture_id TEXT PRIMARY KEY,
+            result_json TEXT NOT NULL,
+            settled_at TEXT NOT NULL
+        )
+        """)
 
 
 init_db()
@@ -540,17 +547,17 @@ def settle_from_results(results):
         """).fetchall()
 
         result_index = {}
-        for row in results:
-            score = valid_score(row)
+        for result in results:
+            score = valid_score(result)
             if score is None:
                 continue
             key = (
-                row.get("_league"),
-                (row.get("date") or "")[:10],
-                normalize_name(row.get("home")),
-                normalize_name(row.get("away"))
+                result.get("_league"),
+                (result.get("date") or "")[:10],
+                normalize_name(result.get("home")),
+                normalize_name(result.get("away"))
             )
-            result_index[key] = score
+            result_index[key] = (score, result)
 
         for item in pending:
             key = (
@@ -559,14 +566,22 @@ def settle_from_results(results):
                 normalize_name(item["home"]),
                 normalize_name(item["away"])
             )
-            score = result_index.get(key)
-            if score is None:
+            match = result_index.get(key)
+            if match is None:
                 continue
+            score, result = match
             conn.execute("""
                 UPDATE predictions
                 SET home_goals=?, away_goals=?, settled=1
                 WHERE fixture_id=? AND settled=0
             """, (score[0], score[1], item["fixture_id"]))
+            conn.execute("""
+                INSERT OR REPLACE INTO prediction_settlements
+                (fixture_id,result_json,settled_at) VALUES (?,?,?)
+            """, (
+                item["fixture_id"], json.dumps(result, ensure_ascii=False),
+                datetime.now(timezone.utc).isoformat()
+            ))
             settled += 1
     return settled
 
@@ -1220,9 +1235,110 @@ def live_matches():
             _live_cache["payload"] = result
     return result
 
+
+def evaluate_saved_markets(prediction, result):
+    """Évalue uniquement les marchés réellement enregistrés et vérifiables."""
+    evaluated = []
+    actual_score = valid_score(result)
+    if actual_score is None:
+        return evaluated
+    hg, ag = actual_score
+
+    def add(name, predicted, actual, available=True):
+        if not available or predicted is None or actual is None:
+            return
+        evaluated.append({
+            "market": name, "prediction": str(predicted),
+            "actual": str(actual),
+            "status": "VALIDÉ" if str(predicted) == str(actual) else "PERDU"
+        })
+
+    top = prediction.get("top_scores") or []
+    if top and isinstance(top[0], dict):
+        add("Score exact", top[0].get("score"), f"{hg}-{ag}")
+
+    outcomes = prediction.get("outcomes") or {}
+    if all(k in outcomes for k in ("home_win", "draw", "away_win")):
+        predicted = max(("home_win", "draw", "away_win"), key=lambda k: float(outcomes[k]))
+        actual = "home_win" if hg > ag else "draw" if hg == ag else "away_win"
+        labels = {"home_win": "1", "draw": "X", "away_win": "2"}
+        add("1X2", labels[predicted], labels[actual])
+
+    markets = (prediction.get("markets") or {}).get("available") or {}
+    dc = markets.get("double_chance") or {}
+    if dc:
+        pick = max(dc, key=lambda k: float(dc[k]))
+        actual_set = {"1X": hg >= ag, "X2": hg <= ag, "12": hg != ag}
+        add("Double chance", pick, pick if actual_set.get(pick) else "AUTRE")
+
+    btts = markets.get("btts") or {}
+    if btts:
+        pick = "yes" if float(btts.get("yes", 0)) >= float(btts.get("no", 0)) else "no"
+        actual = "yes" if hg > 0 and ag > 0 else "no"
+        add("BTTS", pick.upper(), actual.upper())
+
+    totals = markets.get("over_under") or {}
+    goals = hg + ag
+    for line, probs in totals.items():
+        if not isinstance(probs, dict) or not {"over", "under"}.issubset(probs):
+            continue
+        pick = "Over" if float(probs["over"]) >= float(probs["under"]) else "Under"
+        actual = "Over" if goals > float(line) else "Under"
+        add("Over/Under " + str(line), pick, actual)
+
+    handicap = markets.get("european_handicap") or {}
+    for key, probs in handicap.items():
+        if not isinstance(probs, dict) or not {"home", "draw", "away"}.issubset(probs):
+            continue
+        pick = max(("home", "draw", "away"), key=lambda k: float(probs[k]))
+        try:
+            adjustment = int(key.split("_", 1)[1])
+        except (ValueError, IndexError):
+            continue
+        adjusted = hg + adjustment
+        actual = "home" if adjusted > ag else "draw" if adjusted == ag else "away"
+        add("Handicap européen " + key, pick, actual)
+
+    ht = markets.get("ht_ft")
+    ht_home, ht_away = valid_score({
+        "ft_home": result.get("ht_home"), "ft_away": result.get("ht_away")
+    }) or (None, None)
+    if isinstance(ht, dict) and ht_home is not None:
+        ht_result = "1" if ht_home > ht_away else "X" if ht_home == ht_away else "2"
+        ft_result = "1" if hg > ag else "X" if hg == ag else "2"
+        pick = max(ht, key=lambda k: float(ht[k]))
+        add("HT/FT", pick, ht_result + "/" + ft_result)
+
+    def total_stat(keys):
+        values = []
+        for key in keys:
+            try:
+                value = int(result.get(key, ""))
+                if value < 0:
+                    return None
+                values.append(value)
+            except (TypeError, ValueError):
+                return None
+        return sum(values)
+
+    for market_name, key, actual_total in (
+        ("Cartons", "cards", total_stat(("home_yellow", "away_yellow", "home_red", "away_red"))),
+        ("Corners", "corners", total_stat(("home_corners", "away_corners")))
+    ):
+        data = markets.get(key) or {}
+        lines = data.get("over_under") or {}
+        for line, probs in lines.items():
+            if actual_total is None or not isinstance(probs, dict):
+                continue
+            pick = "Over" if float(probs.get("over", 0)) >= float(probs.get("under", 0)) else "Under"
+            actual = "Over" if actual_total > float(line) else "Under"
+            add(market_name + " O/U " + str(line), pick, actual)
+
+    return evaluated
+
 @app.get("/api/predictions/history")
 def prediction_history():
-    """Historique des pronostics enregistrés avant le coup d'envoi."""
+    """Historique des pronostics et règlement séparé de chaque marché."""
     try:
         _, result_paths = data_tree()
         result_map, errors = fetch_many(result_paths)
@@ -1234,18 +1350,51 @@ def prediction_history():
                 all_results.append(row)
         settled_now = settle_from_results(all_results)
         with db() as conn:
-            rows = conn.execute("""SELECT fixture_id,kickoff,league,home,away,prediction_json,created_at,home_goals,away_goals,settled FROM predictions ORDER BY kickoff DESC, created_at DESC""").fetchall()
+            rows = conn.execute("""
+                SELECT p.fixture_id,p.kickoff,p.league,p.home,p.away,
+                       p.prediction_json,p.created_at,p.home_goals,p.away_goals,
+                       p.settled,s.result_json
+                FROM predictions p
+                LEFT JOIN prediction_settlements s ON s.fixture_id=p.fixture_id
+                ORDER BY p.kickoff DESC,p.created_at DESC
+            """).fetchall()
         history = []
+        market_totals = {}
         for row in rows:
-            try: prediction = json.loads(row["prediction_json"] or "{}")
-            except (TypeError, ValueError): prediction = {}
-            top = prediction.get("top_scores") or []
-            predicted = top[0].get("score") if top else None
+            try:
+                prediction = json.loads(row["prediction_json"] or "{}")
+            except (TypeError, ValueError):
+                prediction = {}
+            try:
+                result = json.loads(row["result_json"] or "{}") if row["result_json"] else {}
+            except (TypeError, ValueError):
+                result = {}
+            predicted = ((prediction.get("top_scores") or [{}])[0]).get("score")
             done = bool(row["settled"])
-            actual = str(row["home_goals"])+"-"+str(row["away_goals"]) if done and row["home_goals"] is not None and row["away_goals"] is not None else None
-            hit = (predicted == actual) if done and predicted and actual else None
-            history.append({"fixture_id":row["fixture_id"],"date":(row["kickoff"] or "")[:10],"kickoff":row["kickoff"],"league":row["league"],"home":row["home"],"away":row["away"],"predicted_score":predicted,"actual_score":actual,"status":("VALIDÉ" if hit else "PERDU") if done else "EN ATTENTE","exact_hit":hit,"prediction_locked_at":row["created_at"]})
-        return {"count":len(history),"validated":sum(1 for x in history if x["status"]=="VALIDÉ"),"lost":sum(1 for x in history if x["status"]=="PERDU"),"pending":sum(1 for x in history if x["status"]=="EN ATTENTE"),"settled_now":settled_now,"matches":history,"data_warnings":errors[:8]}
+            actual = (str(row["home_goals"])+"-"+str(row["away_goals"])
+                      if done and row["home_goals"] is not None and row["away_goals"] is not None else None)
+            hit = predicted == actual if done and predicted and actual else None
+            market_results = evaluate_saved_markets(prediction, result) if done and result else []
+            for item in market_results:
+                counter = market_totals.setdefault(item["market"], {"validated": 0, "lost": 0, "evaluated": 0})
+                counter["evaluated"] += 1
+                counter["validated" if item["status"] == "VALIDÉ" else "lost"] += 1
+            history.append({
+                "fixture_id":row["fixture_id"],"date":(row["kickoff"] or "")[:10],
+                "kickoff":row["kickoff"],"league":row["league"],"home":row["home"],
+                "away":row["away"],"predicted_score":predicted,"actual_score":actual,
+                "status":("VALIDÉ" if hit else "PERDU") if done else "EN ATTENTE",
+                "exact_hit":hit,"market_results":market_results,
+                "prediction_locked_at":row["created_at"]
+            })
+        return {
+            "count":len(history),
+            "validated":sum(1 for x in history if x["status"]=="VALIDÉ"),
+            "lost":sum(1 for x in history if x["status"]=="PERDU"),
+            "pending":sum(1 for x in history if x["status"]=="EN ATTENTE"),
+            "market_totals":market_totals,"settled_now":settled_now,
+            "matches":history,"data_warnings":errors[:8]
+        }
     except Exception:
         log.exception("Prediction history failed")
         raise HTTPException(status_code=502, detail="Historique des pronostics temporairement indisponible.")

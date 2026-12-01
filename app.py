@@ -30,6 +30,7 @@ DATA_BRANCH = "master"
 SEASON_CODE = os.getenv("OPEN_MATCHDAY_SEASON", "2627")
 DEFAULT_DB_PATH = "elvys_football_ai.db"
 DB_PATH = os.getenv("DATABASE_PATH", DEFAULT_DB_PATH)
+CONFIGURED_DB_PATH = DB_PATH
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 HISTORY_MATCHES = max(5, min(20, int(os.getenv("HISTORY_MATCHES", "12"))))
 MAX_GOALS = 8
@@ -157,7 +158,7 @@ class PostgresConnection:
 def db():
     # DATABASE_URL est prioritaire en production. Les tests peuvent forcer
     # SQLite en remplaçant DB_PATH par un chemin temporaire.
-    if DATABASE_URL and DB_PATH == DEFAULT_DB_PATH:
+    if DATABASE_URL and DB_PATH == CONFIGURED_DB_PATH:
         try:
             import psycopg2
         except ImportError as exc:
@@ -183,9 +184,13 @@ def migrate_local_sqlite(conn):
         source.row_factory = sqlite3.Row
         try:
             predictions = source.execute("SELECT * FROM predictions").fetchall()
-            settlements = source.execute(
-                "SELECT * FROM prediction_settlements"
-            ).fetchall()
+            try:
+                settlements = source.execute(
+                    "SELECT * FROM prediction_settlements"
+                ).fetchall()
+            except sqlite3.OperationalError:
+                # Les anciennes versions pouvaient ne pas encore avoir cette table.
+                settlements = []
         finally:
             source.close()
 
@@ -247,7 +252,7 @@ def init_db():
             settled_at TEXT NOT NULL
         )
         """)
-        if DATABASE_URL and DB_PATH == DEFAULT_DB_PATH:
+        if DATABASE_URL and DB_PATH == CONFIGURED_DB_PATH:
             migrate_local_sqlite(conn)
 
 

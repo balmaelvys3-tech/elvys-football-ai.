@@ -114,9 +114,10 @@ class BackendValidationTests(unittest.TestCase):
             {"date":"2026-11-01","home":"A","away":"B","ft_home":"x","ft_away":"1"}
         ]
         app.data_tree = lambda: ([fixtures_path], [results_path])
-        app.fetch_many = lambda paths: ({
-            fixtures_path: fixture_rows, results_path: result_rows
-        }, [])
+        source_rows = {fixtures_path: fixture_rows, results_path: result_rows}
+        app.fetch_many = lambda paths: (
+            {path: source_rows[path] for path in paths if path in source_rows}, []
+        )
         try:
             result = app.data_quality()
         finally:

@@ -7,6 +7,7 @@ import time
 import hashlib
 import sqlite3
 import logging
+import re
 import unicodedata
 import threading
 from datetime import datetime, timezone
@@ -113,6 +114,47 @@ def normalize_name(value):
     value = unicodedata.normalize("NFKD", str(value or ""))
     value = "".join(c for c in value if not unicodedata.combining(c))
     return " ".join(value.casefold().replace("&", "and").split())
+
+
+def canonical_team_name(value):
+    """Normalise quelques alias sûrs et les abréviations de noms d'équipes."""
+    tokens = re.findall(r"[a-z0-9]+", normalize_name(value))
+    name = " ".join(tokens)
+    aliases = {
+        "g a eagles": "go ahead eagles",
+        "ga eagles": "go ahead eagles",
+        "go ahead eagles": "go ahead eagles",
+        "top oss": "oss",
+        "oss": "oss",
+    }
+    return aliases.get(name, name)
+
+
+def teams_match(first, second):
+    """Compare deux noms sans confondre des clubs partageant un mot courant."""
+    a = canonical_team_name(first)
+    b = canonical_team_name(second)
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    left, right = a.split(), b.split()
+    if len(left) != len(right):
+        return False
+    return all(
+        x == y or (len(x) == 1 and y.startswith(x)) or (len(y) == 1 and x.startswith(y))
+        for x, y in zip(left, right)
+    )
+
+
+def same_fixture_identity(league_a, date_a, home_a, away_a,
+                          league_b, date_b, home_b, away_b):
+    return (
+        str(league_a or "") == str(league_b or "")
+        and str(date_a or "")[:10] == str(date_b or "")[:10]
+        and teams_match(home_a, home_b)
+        and teams_match(away_a, away_b)
+    )
 
 
 def data_tree():
@@ -509,13 +551,24 @@ def make_prediction(results, home, away, match_date, league, fixture=None):
 
 
 def fixture_key(league, date, home, away):
-    raw = "|".join([league, date, normalize_name(home), normalize_name(away)])
+    raw = "|".join([
+        league, date, canonical_team_name(home), canonical_team_name(away)
+    ])
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
 
 
 def save_prediction(fid, kickoff, league, home, away, prediction):
-    # INSERT OR IGNORE protège le pronostic initial : pas de réécriture après coup d'envoi.
+    # Le premier pronostic pour cette rencontre reste verrouillé, même si
+    # la source renvoie ensuite une autre graphie des noms ou une autre heure.
     with _db_lock, db() as conn:
+        existing = conn.execute("""
+            SELECT fixture_id,home,away FROM predictions
+            WHERE league=? AND substr(kickoff,1,10)=?
+            ORDER BY created_at ASC
+        """, (league, (kickoff or "")[:10])).fetchall()
+        for item in existing:
+            if teams_match(home, item["home"]) and teams_match(away, item["away"]):
+                return item["fixture_id"]
         conn.execute("""
         INSERT OR IGNORE INTO predictions
         (fixture_id,kickoff,league,home,away,prediction_json,created_at,settled)
@@ -525,6 +578,7 @@ def save_prediction(fid, kickoff, league, home, away, prediction):
             json.dumps(prediction),
             datetime.now(timezone.utc).isoformat()
         ))
+        return fid
 
 
 def pending_leagues():
@@ -870,7 +924,7 @@ def fixtures(date: Optional[str] = Query(default=None)):
             prediction = make_prediction(
                 result_rows, home_team, away_team, date, league, fixture=row
             )
-            save_prediction(fid, kickoff, league, home_team, away_team, prediction)
+            fid = save_prediction(fid, kickoff, league, home_team, away_team, prediction)
 
             with db() as conn:
                 saved = conn.execute(
@@ -987,20 +1041,20 @@ def historical_results(date: Optional[str] = Query(default=None)):
                 WHERE substr(kickoff, 1, 10) = ?
             """, (date,)).fetchall()
 
-        prediction_index = {
-            (
+        prediction_index = {}
+        for item in sorted(saved, key=lambda row: row["created_at"] or ""):
+            key = (
                 item["league"],
-                normalize_name(item["home"]),
-                normalize_name(item["away"])
-            ): item
-            for item in saved
-        }
+                canonical_team_name(item["home"]),
+                canonical_team_name(item["away"])
+            )
+            prediction_index.setdefault(key, item)
 
         for match in matches:
             key = (
                 match["league"],
-                normalize_name(match["home"]),
-                normalize_name(match["away"])
+                canonical_team_name(match["home"]),
+                canonical_team_name(match["away"])
             )
 
             saved_prediction = prediction_index.get(key)
@@ -1359,11 +1413,22 @@ def prediction_history():
                        p.settled,s.result_json
                 FROM predictions p
                 LEFT JOIN prediction_settlements s ON s.fixture_id=p.fixture_id
-                ORDER BY p.kickoff DESC,p.created_at DESC
+                ORDER BY p.created_at ASC
             """).fetchall()
         history = []
         market_totals = {}
+        seen_fixtures = set()
+        duplicate_predictions_ignored = 0
         for row in rows:
+            identity = (
+                row["league"], (row["kickoff"] or "")[:10],
+                canonical_team_name(row["home"]),
+                canonical_team_name(row["away"])
+            )
+            if identity in seen_fixtures:
+                duplicate_predictions_ignored += 1
+                continue
+            seen_fixtures.add(identity)
             try:
                 prediction = json.loads(row["prediction_json"] or "{}")
             except (TypeError, ValueError):
@@ -1390,8 +1455,10 @@ def prediction_history():
                 "exact_hit":hit,"market_results":market_results,
                 "prediction_locked_at":row["created_at"]
             })
+        history.sort(key=lambda item: item["kickoff"] or "", reverse=True)
         return {
             "count":len(history),
+            "duplicate_predictions_ignored": duplicate_predictions_ignored,
             "validated":sum(1 for x in history if x["status"]=="VALIDÉ"),
             "lost":sum(1 for x in history if x["status"]=="PERDU"),
             "pending":sum(1 for x in history if x["status"]=="EN ATTENTE"),

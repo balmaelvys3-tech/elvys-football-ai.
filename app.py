@@ -587,6 +587,87 @@ def status():
     }
 
 
+@app.get("/api/data-quality")
+def data_quality():
+    """Audit de qualité des CSV source, sans modifier les données ni les pronostics."""
+    try:
+        fixture_paths, result_paths = data_tree()
+        fixture_map, fixture_errors = fetch_many(fixture_paths)
+        result_map, result_errors = fetch_many(result_paths)
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Audit des sources indisponible.") from exc
+
+    competitions = {}
+    def stats_for(path):
+        league = league_from_path(path)
+        return competitions.setdefault(league, {
+            "competition": league, "fixtures": 0, "results": 0,
+            "fixtures_missing_teams": 0, "fixtures_missing_dates": 0,
+            "results_missing_dates": 0, "results_invalid_scores": 0,
+            "duplicate_fixtures": 0, "duplicate_results": 0,
+            "first_date": None, "last_date": None,
+            "_fixture_keys": set(), "_result_keys": set()
+        })
+
+    for path, rows in fixture_map.items():
+        item = stats_for(path)
+        for row in rows:
+            item["fixtures"] += 1
+            day = (row.get("date") or "")[:10]
+            home_team = (row.get("home") or "").strip()
+            away_team = (row.get("away") or "").strip()
+            if not home_team or not away_team:
+                item["fixtures_missing_teams"] += 1
+            if not parse_date(row):
+                item["fixtures_missing_dates"] += 1
+            else:
+                item["first_date"] = min(item["first_date"], day) if item["first_date"] else day
+                item["last_date"] = max(item["last_date"], day) if item["last_date"] else day
+            key = (day, normalize_name(home_team), normalize_name(away_team))
+            if key in item["_fixture_keys"]:
+                item["duplicate_fixtures"] += 1
+            item["_fixture_keys"].add(key)
+
+    for path, rows in result_map.items():
+        item = stats_for(path)
+        for row in rows:
+            item["results"] += 1
+            day = (row.get("date") or "")[:10]
+            if not parse_date(row):
+                item["results_missing_dates"] += 1
+            else:
+                item["first_date"] = min(item["first_date"], day) if item["first_date"] else day
+                item["last_date"] = max(item["last_date"], day) if item["last_date"] else day
+            if valid_score(row) is None:
+                item["results_invalid_scores"] += 1
+            key = (day, normalize_name(row.get("home")), normalize_name(row.get("away")))
+            if key in item["_result_keys"]:
+                item["duplicate_results"] += 1
+            item["_result_keys"].add(key)
+
+    output = []
+    totals = {"fixtures": 0, "results": 0, "fixtures_missing_teams": 0,
+              "fixtures_missing_dates": 0, "results_missing_dates": 0,
+              "results_invalid_scores": 0, "duplicate_fixtures": 0, "duplicate_results": 0}
+    for item in competitions.values():
+        item.pop("_fixture_keys", None)
+        item.pop("_result_keys", None)
+        for key in totals:
+            totals[key] += item[key]
+        output.append(item)
+    output.sort(key=lambda item: item["competition"])
+    warnings = fixture_errors + result_errors
+    return {
+        "provider": "Open Matchday", "season": SEASON_CODE,
+        "competitions_scanned": len(output),
+        "fixture_files_scanned": len(fixture_map),
+        "result_files_scanned": len(result_map),
+        "files_with_errors": len(warnings),
+        "totals": totals, "competitions": output,
+        "warnings": warnings[:8],
+        "note": "Audit structurel des CSV téléchargés. Une anomalie ne prouve pas qu’un match est faux ; elle signale une donnée à contrôler."
+    }
+
 @app.get("/api/competitions")
 def competitions():
     try:

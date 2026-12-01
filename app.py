@@ -1134,8 +1134,8 @@ def _parse_espn_live_events(payload, league_name, source):
             "id": str(event.get("id") or ""), "league": league_name,
             "home": home_team, "away": away_team,
             "home_score": home.get("score", "—"), "away_score": away.get("score", "—"),
-            "minute": status.get("displayClock") or (
-                f"Période {kind.get('period')}" if kind.get("period") else "En cours"
+            "minute": kind.get("displayClock") or status.get("displayClock") or (
+                f"Période {kind.get('period') or status.get('period')}" if (kind.get("period") or status.get("period")) else "En cours"
             ),
             "status": kind.get("detail") or kind.get("shortDetail") or kind.get("name") or "Match en cours",
             "detail": kind.get("detail") or kind.get("shortDetail") or "Score fourni par ESPN",

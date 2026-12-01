@@ -836,7 +836,7 @@ def status():
         },
         "model": "ELVYS Poisson-Elo V4.1 · marchés V5.0",
         "history_matches_per_team": HISTORY_MATCHES,
-        "database": "SQLite",
+        "database": "Neon PostgreSQL" if DATABASE_URL and DB_PATH == CONFIGURED_DB_PATH else "SQLite",
         "season": SEASON_CODE,
         "download_workers": MAX_WORKERS,
         "cache_seconds": CACHE_SECONDS,

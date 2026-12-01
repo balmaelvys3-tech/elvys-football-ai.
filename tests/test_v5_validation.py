@@ -108,8 +108,8 @@ class FrontendContractTests(unittest.TestCase):
             'id="resultsPanel"', 'id="resultsDate"', 'id="resultsMatches"',
             'id="livePanel"', 'id="liveMatches"', "/api/results?date=",
             'id="performanceDetails"', 'id="top5Hit"', 'id="outcomeHit"',
-            'id="scoreLogLoss"', 'id="outcomeBrier"', 'id="performanceCoverage"',
-            "function metricValue", "function loadPerformance",
+            'id="scoreLogLoss"', 'id="outcomeBrier"', 'id="performanceCoverage"', 'id="leaguePerformance"',
+            "function metricValue", "function loadPerformance", "function loadLeaguePerformance",
             "function resultCard", "function loadResults"
         ):
             with self.subTest(expected=expected):

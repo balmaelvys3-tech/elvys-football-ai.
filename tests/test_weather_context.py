@@ -34,6 +34,13 @@ class WeatherContextTests(unittest.TestCase):
         self.assertEqual(result["temperature_mean_c"], 29.4)
         self.assertIn("non intégrée", result["note"])
 
+    def test_zero_coordinates_are_valid_values(self):
+        result = derive_weather_context(
+            {"date": "2026-12-03", "latitude": 0, "longitude": 0},
+            get_json=lambda params: {"daily": {"time": ["2026-12-03"]}}
+        )
+        self.assertTrue(result["available"])
+
     def test_missing_forecast_is_unavailable(self):
         result = derive_weather_context(
             {"date": "2026-12-03", "lat": 12.0, "lon": 1.0},

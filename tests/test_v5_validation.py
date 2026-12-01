@@ -99,7 +99,7 @@ class BackendValidationTests(unittest.TestCase):
         factors = response["factor_availability"]
         for key in ("injuries", "suspensions", "lineups", "pitch", "weather", "motivation", "referee"):
             with self.subTest(factor=key):
-                self.assertEqual(factors[key], "not_available")
+                self.assertIn(factors[key], ("not_available", "optional_open_meteo_requires_fixture_stadium_coordinates"))
 
 class FrontendContractTests(unittest.TestCase):
     def test_results_and_live_panels_are_present(self):

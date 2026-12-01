@@ -46,4 +46,4 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
           DATABASE_PATH: ""
-        run: python -m unittest tests.test_neon_integration -v
+        run: python -m unittest discover -s tests -p 'test_neon_integration.py' -v

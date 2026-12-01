@@ -954,10 +954,21 @@ def performance():
         top_scores = pred.get("top_scores", [])
         if top_scores and top_scores[0].get("score") == actual_score:
             exact_top1 += 1
-        if any(x.get("score") == actual_score for x in top_scores[:5]):
+        distribution = pred.get("distribution", [])
+        # Le score exact principal reste unique dans l'interface. Pour évaluer
+        # le top 5, on classe la distribution complète sans afficher cinq picks.
+        ranked_distribution = sorted(
+            (
+                item for item in distribution
+                if isinstance(item, dict)
+                and isinstance(item.get("score"), str)
+            ),
+            key=lambda item: float(item.get("probability", 0) or 0),
+            reverse=True
+        )
+        if any(x.get("score") == actual_score for x in ranked_distribution[:5]):
             exact_top5 += 1
 
-        distribution = pred.get("distribution", [])
         actual_probability = next(
             (x.get("probability", 0) for x in distribution
              if x.get("score") == actual_score),

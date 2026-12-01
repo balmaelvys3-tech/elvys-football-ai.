@@ -23,7 +23,7 @@ Ces marchés sont des probabilités dérivées du même modèle. Ils ne constitu
 
 Open Matchday fournit aussi des scores de mi-temps, tirs, fautes, cartons et corners, mais seulement sur une partie des rencontres. ELVYS exploite ces champs lorsqu'un échantillon suffisant existe :
 - HT/FT : fréquences historiques combinant les derniers matchs à domicile de l'équipe recevante et à l'extérieur de l'équipe visiteuse.
-- Cartons : moyenne des cartons jaunes + rouges des matchs de référence, puis estimation Over/Under par loi de Poisson.
+- Cartons : moyenne des cartons jaunes + rouges des matchs de référence (chaque carton compte comme une unité), puis estimation Over/Under par loi de Poisson.
 - Corners : moyenne des corners totaux des matchs de référence, puis estimation Over/Under par loi de Poisson.
 - Un marché reste indisponible si les deux équipes n'ont pas au moins deux observations valides par côté ; HT/FT demande au moins trois matchs valides pour chaque côté.
 - Les nombres d'observations sont renvoyés dans l'API et affichés à côté des marchés.
@@ -36,6 +36,10 @@ Les noms des buteurs ne sont fournis que dans certains fichiers goals, et les ti
 
 Ne pas produire de faux pourcentages pour les marchés sans échantillon ou données adéquats.
 
+## Contexte compétitif et fatigue — indicateurs partiels
+
+ELVYS reconstitue, lorsque les résultats sont suffisants, un classement de la compétition avant le match, l'écart de points, les jours depuis le dernier match enregistré dans cette compétition, la charge de matchs sur 14 jours et les cinq dernières confrontations directes. Ces éléments sont des indicateurs historiques, pas une preuve de motivation ou d'enjeu. Les matchs de coupe, amicaux ou autres compétitions peuvent manquer dans le calcul du repos.
+
 ## Facteurs de contexte non vérifiés
 
 La source actuelle ne permet pas de confirmer de façon fiable, pour chaque rencontre :
@@ -44,8 +48,8 @@ La source actuelle ne permet pas de confirmer de façon fiable, pour chaque renc
 - compositions probables et officielles ;
 - état, dimensions et type de pelouse ;
 - météo au stade ;
-- enjeu réel, motivation et situation du vestiaire ;
-- fatigue, déplacements et rotation ;
+- enjeu réel (titre, qualification, maintien), motivation et situation du vestiaire ;
+- fatigue globale, déplacements, rotation et calendrier toutes compétitions confondues ;
 - identité et tendances statistiques de l'arbitre.
 
 L'API expose ces éléments comme indisponibles. Le moteur ne doit pas les traiter comme neutres confirmés et ne doit jamais inventer leur contenu.

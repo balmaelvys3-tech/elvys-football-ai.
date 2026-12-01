@@ -19,6 +19,7 @@ from fastapi.responses import HTMLResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from markets import derive_markets
 from advanced_markets import derive_advanced_markets
+from context_analysis import derive_match_context
 
 APP_TITLE = "ELVYS FOOTBALL AI"
 APP_VERSION = "5.0.0"
@@ -419,6 +420,7 @@ def make_prediction(results, home, away, match_date, league):
         "corners": "historical_sample" if "corners" in advanced["available"] else "insufficient_data"
     })
     markets["method_note"] += " " + advanced["method_note"]
+    context = derive_match_context(results, home, away, match_date, league)
 
     home_win = sum(x["probability"] for x in dist if x["home_goals"] > x["away_goals"])
     draw = sum(x["probability"] for x in dist if x["home_goals"] == x["away_goals"])
@@ -437,6 +439,7 @@ def make_prediction(results, home, away, match_date, league):
         },
         "sample": sample,
         "markets": markets,
+        "context": context,
         "model": "ELVYS Poisson-Elo V4.0 — Open Matchday"
     }
 
@@ -565,6 +568,10 @@ def status():
             "home_away_form": "estimated_from_available_results",
             "league_strength": "estimated_from_same_competition_results",
             "elo": "estimated_from_same_competition_results",
+            "competition_standings": "reconstructed_from_same_competition_results",
+            "match_importance_proxy": "table_context_only_not_motivation",
+            "rest_days": "same_competition_only_partial_coverage",
+            "head_to_head": "historical_same_competition_only",
             "injuries": "not_available",
             "suspensions": "not_available",
             "lineups": "not_available",
@@ -676,7 +683,8 @@ def fixtures(date: Optional[str] = Query(default=None)):
                 "model": locked.get("model", "Version précédente"),
                 "locked_at": saved["created_at"],
                 "sample": locked.get("sample", {}),
-                "markets": locked.get("markets", {})
+                "markets": locked.get("markets", {}),
+                "context": locked.get("context", {})
             })
 
         out.sort(key=lambda x: x["time"])

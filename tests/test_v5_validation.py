@@ -171,7 +171,7 @@ class FrontendContractTests(unittest.TestCase):
             'id="performanceDetails"', 'id="top5Hit"', 'id="outcomeHit"',
             'id="scoreLogLoss"', 'id="outcomeBrier"', 'id="performanceCoverage"', 'id="leaguePerformance"', 'id="probabilityCalibration"', 'id="monthlyPerformance"', 'id="dataQuality"', 'function loadDataQuality', 'Tirs cadrés disponibles',
             "function metricValue", "function loadPerformance", "function loadLeaguePerformance", "function loadProbabilityCalibration", "function loadMonthlyPerformance", "function loadDataQuality",
-            "function resultCard", "function loadResults", "Historique insuffisant", "data_quality"
+            "function resultCard", "function loadResults", "historique insuffisant", "data_quality"
         ):
             with self.subTest(expected=expected):
                 self.assertIn(expected, html)

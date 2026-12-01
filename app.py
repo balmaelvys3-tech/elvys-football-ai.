@@ -414,8 +414,7 @@ def make_prediction(results, home, away, match_date, league):
 
     return {
         "top_scores": [
-            {"score": x["score"], "probability": round(x["probability"], 2)}
-            for x in dist[:5]
+            {"score": dist[0]["score"], "probability": round(dist[0]["probability"], 2)}
         ],
         "distribution": dist,
         "expected_goals": {"home": lh, "away": la},

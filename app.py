@@ -18,6 +18,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import HTMLResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from markets import derive_markets
+from advanced_markets import derive_advanced_markets
 
 APP_TITLE = "ELVYS FOOTBALL AI"
 APP_VERSION = "5.0.0"
@@ -407,6 +408,17 @@ def make_prediction(results, home, away, match_date, league):
         home_hist, away_hist, results, league, match_date, home, away
     )
     dist = score_distribution(lh, la)
+    markets = derive_markets(dist)
+    advanced = derive_advanced_markets(results, home, away, match_date, league)
+    markets["available"].update(advanced["available"])
+    markets["unavailable"] = ["Buteurs"] + advanced["unavailable"]
+    markets["samples"] = advanced["samples"]
+    markets["data_quality"].update({
+        "half_time_scores": "historical_sample" if "ht_ft" in advanced["available"] else "insufficient_data",
+        "cards": "historical_sample" if "cards" in advanced["available"] else "insufficient_data",
+        "corners": "historical_sample" if "corners" in advanced["available"] else "insufficient_data"
+    })
+    markets["method_note"] += " " + advanced["method_note"]
 
     home_win = sum(x["probability"] for x in dist if x["home_goals"] > x["away_goals"])
     draw = sum(x["probability"] for x in dist if x["home_goals"] == x["away_goals"])
@@ -424,7 +436,7 @@ def make_prediction(results, home, away, match_date, league):
             "away_win": round(away_win, 2)
         },
         "sample": sample,
-        "markets": derive_markets(dist),
+        "markets": markets,
         "model": "ELVYS Poisson-Elo V4.0 — Open Matchday"
     }
 

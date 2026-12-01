@@ -2,7 +2,7 @@
 
 ## Ce que le moteur utilise actuellement
 
-- Résultats historiques Open Matchday (CSV public) pour la forme récente.
+- Résultats historiques Open Matchday (CSV public) pour la forme récente et les statistiques de match disponibles.
 - Séparation domicile/extérieur à partir des résultats disponibles.
 - Moyennes de buts de la compétition, avec régression vers une moyenne de référence si l'échantillon est faible.
 - Ratings Elo calculés uniquement avec les résultats antérieurs à la date du match.
@@ -19,14 +19,22 @@
 
 Ces marchés sont des probabilités dérivées du même modèle. Ils ne constituent pas des sources indépendantes, ni des cotes de bookmakers.
 
-## Marchés non proposés actuellement
+## Marchés avancés estimés avec les statistiques historiques
 
-- HT/FT : pas de données de mi-temps fiables dans la source actuelle.
-- Buteurs : pas de compositions, de titulaires ni de statistiques individuelles de joueurs.
-- Cartons : pas de données d'arbitre, de fautes et de discipline.
-- Corners : pas de statistiques de corners disponibles dans le jeu de données utilisé.
+Open Matchday fournit aussi des scores de mi-temps, tirs, fautes, cartons et corners, mais seulement sur une partie des rencontres. ELVYS exploite ces champs lorsqu'un échantillon suffisant existe :
+- HT/FT : fréquences historiques combinant les derniers matchs à domicile de l'équipe recevante et à l'extérieur de l'équipe visiteuse.
+- Cartons : moyenne des cartons jaunes + rouges des matchs de référence, puis estimation Over/Under par loi de Poisson.
+- Corners : moyenne des corners totaux des matchs de référence, puis estimation Over/Under par loi de Poisson.
+- Un marché reste indisponible si les deux équipes n'ont pas au moins deux observations valides par côté ; HT/FT demande au moins trois matchs valides pour chaque côté.
+- Les nombres d'observations sont renvoyés dans l'API et affichés à côté des marchés.
 
-Ne pas produire de faux pourcentages pour ces marchés.
+Couverture publiée par Open Matchday : scores de mi-temps environ 20 % des résultats ; tirs/fautes/cartons et corners environ 19 % ; corners 1re/2e mi-temps sur les dix premières ligues. Les valeurs vides sont des données absentes, jamais des zéros.
+
+## Marché buteur
+
+Les noms des buteurs ne sont fournis que dans certains fichiers goals, et les titulaires/temps de jeu ne sont pas disponibles. ELVYS ne désigne donc pas un buteur comme pronostic fiable tant que la présence et le rôle du joueur ne peuvent pas être vérifiés.
+
+Ne pas produire de faux pourcentages pour les marchés sans échantillon ou données adéquats.
 
 ## Facteurs de contexte non vérifiés
 
@@ -44,7 +52,7 @@ L'API expose ces éléments comme indisponibles. Le moteur ne doit pas les trait
 
 ## Sources externes
 
-Open Matchday est la source de résultats/calendrier connectée. Forebet, FootballPredictions.net et BettingClosed ne sont pas connectés et ne doivent pas être présentés comme intégrés.
+Open Matchday est la source de résultats/calendrier et de statistiques historiques connectée. Le projet source indique une actualisation quotidienne, une couverture variable par compétition et un usage informatif non commercial avec attribution. Forebet, FootballPredictions.net et BettingClosed ne sont pas connectés et ne doivent pas être présentés comme intégrés.
 
 ## Règles de validation et de sécurité
 

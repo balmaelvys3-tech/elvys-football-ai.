@@ -108,8 +108,8 @@ class FrontendContractTests(unittest.TestCase):
             'id="resultsPanel"', 'id="resultsDate"', 'id="resultsMatches"',
             'id="livePanel"', 'id="liveMatches"', "/api/results?date=",
             'id="performanceDetails"', 'id="top5Hit"', 'id="outcomeHit"',
-            'id="scoreLogLoss"', 'id="outcomeBrier"', 'id="performanceCoverage"', 'id="leaguePerformance"',
-            "function metricValue", "function loadPerformance", "function loadLeaguePerformance",
+            'id="scoreLogLoss"', 'id="outcomeBrier"', 'id="performanceCoverage"', 'id="leaguePerformance"', 'id="probabilityCalibration"',
+            "function metricValue", "function loadPerformance", "function loadLeaguePerformance", "function loadProbabilityCalibration",
             "function resultCard", "function loadResults"
         ):
             with self.subTest(expected=expected):
@@ -371,6 +371,32 @@ class PerformanceMetricsTests(unittest.TestCase):
         self.assertEqual(by_league["league-a"]["outcome_accuracy"], 100.0)
         self.assertEqual(by_league["league-b"]["top1_evaluated"], 0)
         self.assertIsNone(by_league["league-b"]["top1_accuracy"])
+
+    def test_probability_calibration_groups_predictions_and_actual_rates(self):
+        with app.db() as conn:
+            predictions = [
+                ("cal-home", {"outcomes":{"home_win":80,"draw":10,"away_win":10}}, 2, 0),
+                ("cal-draw", {"outcomes":{"home_win":60,"draw":30,"away_win":10}}, 1, 1),
+                ("cal-away", {"outcomes":{"home_win":10,"draw":20,"away_win":70}}, 0, 2),
+                ("cal-invalid", {"outcomes":{"home_win":"bad","draw":0,"away_win":0}}, 0, 0)
+            ]
+            for fixture, prediction, hg, ag in predictions:
+                conn.execute("""
+                    INSERT INTO predictions (fixture_id,kickoff,league,home,away,prediction_json,
+                        created_at,home_goals,away_goals,settled)
+                    VALUES (?,?,?,?,?,?,?,?,?,1)
+                """, (fixture, "2026-12-01T12:00:00Z", "calibration.league",
+                      "Home", "Away", json.dumps(prediction),
+                      "2026-12-01T10:00:00Z", hg, ag))
+        result = app.performance_calibration()
+        self.assertEqual(result["matches_settled"], 4)
+        home_bucket = next(x for x in result["outcomes"]["home_win"] if x["count"])
+        self.assertEqual(home_bucket["count"], 3)
+        self.assertEqual(home_bucket["observed_rate"], 66.67)
+        draw_bucket = next(x for x in result["outcomes"]["draw"] if x["count"])
+        self.assertEqual(draw_bucket["observed_rate"], 33.33)
+        away_bucket = next(x for x in result["outcomes"]["away_win"] if x["count"])
+        self.assertEqual(away_bucket["observed_rate"], 33.33)
 
 
 if __name__ == "__main__":

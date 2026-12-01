@@ -4,13 +4,35 @@ Aucune géolocalisation n'est devinée : sans coordonnées de stade fournies
 par la donnée du match, le module retourne explicitement indisponible.
 La météo est descriptive et n'ajuste pas les probabilités du modèle.
 """
-from datetime import date, datetime
+from datetime import date
+from functools import lru_cache
 import math
 
 import requests
 
 OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast"
 TIMEOUT_SECONDS = 8
+
+
+@lru_cache(maxsize=256)
+def _fetch_daily(latitude, longitude, target_date):
+    response = requests.get(
+        OPEN_METEO_URL,
+        params={
+            "latitude": latitude,
+            "longitude": longitude,
+            "daily": (
+                "temperature_2m_mean,precipitation_sum,"
+                "precipitation_probability_max,wind_speed_10m_max"
+            ),
+            "start_date": target_date,
+            "end_date": target_date,
+            "timezone": "auto"
+        },
+        timeout=TIMEOUT_SECONDS
+    )
+    response.raise_for_status()
+    return response.json()
 
 
 def _number(value):
@@ -54,26 +76,23 @@ def derive_weather_context(fixture, get_json=None):
             "note": "Date du match invalide pour la météo."
         }
 
-    params = {
-        "latitude": latitude,
-        "longitude": longitude,
-        "daily": (
-            "temperature_2m_mean,precipitation_sum,"
-            "precipitation_probability_max,wind_speed_10m_max"
-        ),
-        "start_date": target_date.isoformat(),
-        "end_date": target_date.isoformat(),
-        "timezone": "auto"
-    }
     try:
         if get_json is None:
-            response = requests.get(
-                OPEN_METEO_URL, params=params, timeout=TIMEOUT_SECONDS
+            payload = _fetch_daily(
+                round(latitude, 4), round(longitude, 4), target_date.isoformat()
             )
-            response.raise_for_status()
-            payload = response.json()
         else:
-            payload = get_json(params)
+            payload = get_json({
+                "latitude": latitude,
+                "longitude": longitude,
+                "daily": (
+                    "temperature_2m_mean,precipitation_sum,"
+                    "precipitation_probability_max,wind_speed_10m_max"
+                ),
+                "start_date": target_date.isoformat(),
+                "end_date": target_date.isoformat(),
+                "timezone": "auto"
+            })
         daily = payload.get("daily") or {}
         times = daily.get("time") or []
         if target_date.isoformat() not in times:
@@ -97,6 +116,7 @@ def derive_weather_context(fixture, get_json=None):
             "precipitation_probability_max_pct": at("precipitation_probability_max"),
             "wind_speed_max_kmh": at("wind_speed_10m_max"),
             "provider": "Open-Meteo",
+            "attribution": "Weather data by Open-Meteo.com",
             "note": (
                 "Prévision journalière au point géographique fourni, "
                 "pas une mesure exacte sur la pelouse. Affichée à titre "

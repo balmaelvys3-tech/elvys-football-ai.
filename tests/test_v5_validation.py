@@ -275,6 +275,73 @@ class PerformanceMetricsTests(unittest.TestCase):
         self.assertEqual(metrics["top5_exact_rate"], 100.0)
         self.assertEqual(metrics["matches_settled"], 1)
 
+    def test_performance_uses_separate_coverage_denominators(self):
+        full_distribution = [
+            {"score": f"{h}-{a}", "probability": 1.0}
+            for h in range(9) for a in range(9)
+        ]
+        full_distribution.sort(key=lambda item: item["probability"], reverse=True)
+        complete = {
+            "top_scores": [{"score": "0-1", "probability": 20.0}],
+            "distribution": full_distribution,
+            "outcomes": {"home_win": 40.0, "draw": 30.0, "away_win": 30.0}
+        }
+        incomplete = {"top_scores": [], "distribution": [], "outcomes": {}}
+        with app.db() as conn:
+            for fixture, prediction, home_goals, away_goals in (
+                ("complete", complete, 0, 1),
+                ("incomplete", incomplete, 1, 1),
+            ):
+                conn.execute("""
+                    INSERT INTO predictions (
+                        fixture_id,kickoff,league,home,away,prediction_json,
+                        created_at,home_goals,away_goals,settled
+                    ) VALUES (?,?,?,?,?,?,?,?,?,1)
+                """, (
+                    fixture, "2026-12-01T12:00:00Z", "test.league",
+                    "Home", "Away", json.dumps(prediction),
+                    "2026-12-01T10:00:00Z", home_goals, away_goals
+                ))
+
+        metrics = app.performance()
+        self.assertEqual(metrics["matches_settled"], 2)
+        self.assertEqual(metrics["top1_evaluated"], 1)
+        self.assertEqual(metrics["top5_evaluated"], 1)
+        self.assertEqual(metrics["score_distribution_evaluated"], 1)
+        self.assertEqual(metrics["outcome_evaluated"], 1)
+        self.assertEqual(metrics["top1_exact_rate"], 100.0)
+        self.assertEqual(metrics["top5_exact_rate"], 0.0)
+        self.assertEqual(metrics["outcome_accuracy"], 100.0)
+
+    def test_performance_ignores_malformed_probabilities_without_crashing(self):
+        prediction = {
+            "top_scores": [{"score": "1-0"}],
+            "distribution": [
+                {"score": "1-0", "probability": "not-a-number"},
+                {"score": "0-0", "probability": float("nan")}
+            ],
+            "outcomes": {"home_win": 50, "draw": None, "away_win": 20}
+        }
+        with app.db() as conn:
+            conn.execute("""
+                INSERT INTO predictions (
+                    fixture_id,kickoff,league,home,away,prediction_json,
+                    created_at,home_goals,away_goals,settled
+                ) VALUES (?,?,?,?,?,?,?,?,?,1)
+            """, (
+                "malformed", "2026-12-01T12:00:00Z", "test.league",
+                "Home", "Away", json.dumps(prediction),
+                "2026-12-01T10:00:00Z", 1, 0
+            ))
+        metrics = app.performance()
+        self.assertEqual(metrics["matches_settled"], 1)
+        self.assertEqual(metrics["top1_evaluated"], 1)
+        self.assertEqual(metrics["top5_evaluated"], 0)
+        self.assertEqual(metrics["score_distribution_evaluated"], 0)
+        self.assertEqual(metrics["outcome_evaluated"], 0)
+        self.assertIsNone(metrics["top5_exact_rate"])
+        self.assertIsNone(metrics["outcome_brier_score"])
+
 
 if __name__ == "__main__":
     unittest.main()

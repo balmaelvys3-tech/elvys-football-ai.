@@ -102,8 +102,8 @@ class BackendValidationTests(unittest.TestCase):
                 self.assertIn(factors[key], ("not_available", "optional_open_meteo_requires_fixture_stadium_coordinates"))
     def test_data_quality_audit_counts_missing_fields_invalid_scores_and_duplicates(self):
         original_tree, original_fetch = app.data_tree, app.fetch_many
-        fixtures_path = "eng.1/fixtures_2025-26.csv"
-        results_path = "eng.1/results_2025-26.csv"
+        fixtures_path = "data/eng.1/fixtures_2025-26.csv"
+        results_path = "data/eng.1/results_2025-26.csv"
         fixture_rows = [
             {"date":"2026-12-01","home":"A","away":"B"},
             {"date":"2026-12-01","home":"A","away":"B"},

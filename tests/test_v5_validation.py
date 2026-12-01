@@ -162,6 +162,54 @@ class BackendValidationTests(unittest.TestCase):
         self.assertIsNone(result["coverage"]["cards"]) if totals["results"] == 0 else self.assertEqual(result["coverage"]["cards"], 0.0)
 
 
+class LiveScoreboardParserTests(unittest.TestCase):
+    def test_detects_live_state_and_name_variants(self):
+        self.assertTrue(app._is_espn_event_live({"status":{"type":{"state":"in"}}}))
+        self.assertTrue(app._is_espn_event_live({"status":{"type":{"name":"STATUS_IN_PROGRESS"}}}))
+
+    def test_reads_status_from_competition_fallback(self):
+        event = {"competitions":[{"status":{"type":{"state":"in"}}}]}
+        self.assertTrue(app._is_espn_event_live(event))
+
+    def test_does_not_mark_scheduled_or_finished_events_live(self):
+        for state in ("pre", "post"):
+            self.assertFalse(app._is_espn_event_live({"status":{"type":{"state":state}}}))
+
+    def test_finished_status_requires_final_numeric_score(self):
+        event = {"status":{"type":{"state":"post"}},"competitions":[{"competitors":[
+            {"homeAway":"home","score":"3","team":{"displayName":"Home FC"}},
+            {"homeAway":"away","score":"1","team":{"displayName":"Away FC"}}
+        ]}]}
+        self.assertTrue(app._is_espn_event_finished(event))
+        event["competitions"][0]["competitors"][1]["score"] = "—"
+        self.assertFalse(app._is_espn_event_finished(event))
+
+    def test_parses_finished_events_separately_from_live(self):
+        payload = {"events":[{"id":"final-1","date":"2026-12-01T17:00:00Z",
+            "status":{"type":{"state":"post","detail":"Final"}},
+            "competitions":[{"competitors":[
+                {"homeAway":"home","score":"3","team":{"displayName":"Home FC"}},
+                {"homeAway":"away","score":"1","team":{"displayName":"Away FC"}}
+            ]}]}]}
+        finished = app._parse_espn_finished_events(payload, "Test League", "ESPN test")
+        self.assertEqual(len(finished), 1)
+        self.assertEqual(finished[0]["actual_score"], "3-1")
+        self.assertEqual(finished[0]["date"], "2026-12-01")
+        self.assertEqual(app._parse_espn_live_events(payload, "Test League", "ESPN test"), [])
+
+    def test_parses_score_and_clock(self):
+        payload = {"events":[{"id":"123","date":"2026-12-01T17:00:00Z",
+            "status":{"type":{"state":"in","displayClock":"71:00","detail":"2nd Half"}},
+            "competitions":[{"competitors":[
+                {"homeAway":"home","score":"2","team":{"displayName":"Home FC"}},
+                {"homeAway":"away","score":"1","team":{"displayName":"Away FC"}}
+            ]}]}]}
+        games = app._parse_espn_live_events(payload, "Test League", "ESPN test")
+        self.assertEqual(len(games), 1)
+        self.assertEqual((games[0]["home_score"], games[0]["away_score"]), ("2", "1"))
+        self.assertEqual(games[0]["minute"], "71:00")
+
+
 class FrontendContractTests(unittest.TestCase):
     def test_results_and_live_panels_are_present(self):
         html = (Path(__file__).resolve().parents[1] / "static" / "index.html").read_text(encoding="utf-8")
@@ -171,7 +219,7 @@ class FrontendContractTests(unittest.TestCase):
             'id="performanceDetails"', 'id="top5Hit"', 'id="outcomeHit"',
             'id="scoreLogLoss"', 'id="outcomeBrier"', 'id="performanceCoverage"', 'id="leaguePerformance"', 'id="probabilityCalibration"', 'id="monthlyPerformance"', 'id="dataQuality"', 'function loadDataQuality', 'Tirs cadrés disponibles',
             "function metricValue", "function loadPerformance", "function loadLeaguePerformance", "function loadProbabilityCalibration", "function loadMonthlyPerformance", "function loadDataQuality",
-            "function resultCard", "function loadResults"
+            "function resultCard", "function loadResults", "successful_scoreboards", "ESPN CDN"
         ):
             with self.subTest(expected=expected):
                 self.assertIn(expected, html)

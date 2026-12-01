@@ -1065,6 +1065,56 @@ def _is_espn_event_live(event):
     }
 
 
+def _is_espn_event_finished(event):
+    status = _espn_event_status(event)
+    kind = status.get("type") or {}
+    state = str(kind.get("state") or "").strip().lower()
+    name = str(kind.get("name") or "").strip().upper()
+    completed = state in {"post", "final", "completed"} or name in {
+        "STATUS_FINAL", "STATUS_FINAL_OT", "STATUS_FINAL_P"
+    }
+    if not completed:
+        return False
+    competition = (event.get("competitions") or [{}])[0]
+    competitors = competition.get("competitors") or []
+    home = next((x for x in competitors if x.get("homeAway") == "home"), {})
+    away = next((x for x in competitors if x.get("homeAway") == "away"), {})
+    # Un statut final sans deux scores numériques n'est pas un résultat exploitable.
+    try:
+        return int(home.get("score")) >= 0 and int(away.get("score")) >= 0
+    except (TypeError, ValueError):
+        return False
+
+
+def _parse_espn_finished_events(payload, league_name, source):
+    finished = []
+    for event in payload.get("events") or []:
+        if not _is_espn_event_finished(event):
+            continue
+        competition = (event.get("competitions") or [{}])[0]
+        competitors = competition.get("competitors") or []
+        home = next((x for x in competitors if x.get("homeAway") == "home"), {})
+        away = next((x for x in competitors if x.get("homeAway") == "away"), {})
+        home_team = (home.get("team") or {}).get("displayName")
+        away_team = (away.get("team") or {}).get("displayName")
+        if not home_team or not away_team:
+            continue
+        try:
+            home_score, away_score = int(home.get("score")), int(away.get("score"))
+        except (TypeError, ValueError):
+            continue
+        finished.append({
+            "id": str(event.get("id") or ""), "league": league_name,
+            "home": home_team, "away": away_team,
+            "home_score": home_score, "away_score": away_score,
+            "actual_score": f"{home_score}-{away_score}",
+            "date": (event.get("date") or "")[:10],
+            "status": "Terminé", "source": source,
+            "detail": "Résultat final fourni par ESPN",
+        })
+    return finished
+
+
 def _parse_espn_live_events(payload, league_name, source):
     games = []
     for event in payload.get("events") or []:
@@ -1101,7 +1151,7 @@ def live_matches():
         if _live_cache["payload"] is not None and now - _live_cache["at"] < 20:
             return _live_cache["payload"]
 
-    games, errors = [], []
+    games, finished_games, errors = [], [], []
     successful_scoreboards = 0
     headers = {"User-Agent": "Mozilla/5.0 (compatible; ELVYS-FOOTBALL-AI/1.0)"}
 
@@ -1139,6 +1189,7 @@ def live_matches():
                 _, _, payload, source = future.result()
                 successful_scoreboards += 1
                 games.extend(_parse_espn_live_events(payload, league_name, source))
+                finished_games.extend(_parse_espn_finished_events(payload, league_name, source))
             except Exception as exc:
                 errors.append(f"{slug}: {str(exc)[:180]}")
 
@@ -1147,9 +1198,15 @@ def live_matches():
         key = game["id"] or (normalize_name(game["home"]), normalize_name(game["away"]), game.get("date"))
         unique[key] = game
     games = sorted(unique.values(), key=lambda x: x.get("date") or "")
+    unique_finished = {}
+    for game in finished_games:
+        key = game["id"] or (normalize_name(game["home"]), normalize_name(game["away"]), game.get("date"))
+        unique_finished[key] = game
+    finished_games = sorted(unique_finished.values(), key=lambda x: (x.get("date") or "", x["league"]))
     result = {
         "provider": "ESPN Site API + CDN (sources publiques non officielles)",
         "matches": games, "count": len(games),
+        "finished_matches": finished_games, "finished_count": len(finished_games),
         "checked_at": datetime.now(timezone.utc).isoformat(),
         "competitions_checked": len(LIVE_LEAGUES),
         "successful_scoreboards": successful_scoreboards,

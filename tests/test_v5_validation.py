@@ -91,6 +91,16 @@ class BackendValidationTests(unittest.TestCase):
         self.assertEqual((saved["home_goals"], saved["away_goals"]), (1, 0))
 
 
+
+    def test_status_discloses_unavailable_context_factors(self):
+        from unittest.mock import patch
+        with patch.object(app, "data_tree", return_value=(["fixtures.csv"], ["results.csv"])):
+            response = app.status()
+        factors = response["factor_availability"]
+        for key in ("injuries", "suspensions", "lineups", "pitch", "weather", "motivation", "referee"):
+            with self.subTest(factor=key):
+                self.assertEqual(factors[key], "not_available")
+
 class FrontendContractTests(unittest.TestCase):
     def test_results_and_live_panels_are_present(self):
         html = (Path(__file__).resolve().parents[1] / "static" / "index.html").read_text(encoding="utf-8")
@@ -126,6 +136,15 @@ class PredictionEngineTests(unittest.TestCase):
         self.assertEqual(prediction["sample"]["away_history_matches"], 1)
         self.assertEqual(prediction["sample"]["league_matches_used"], 2)
         self.assertEqual(prediction["sample"]["elo_matches_used"], 2)
+
+
+    def test_prediction_returns_one_primary_exact_score(self):
+        prediction = app.make_prediction(
+            [], "Home FC", "Away FC", "2099-01-01", "test.league"
+        )
+        self.assertEqual(len(prediction["top_scores"]), 1)
+        self.assertIn("score", prediction["top_scores"][0])
+        self.assertIn("probability", prediction["top_scores"][0])
 
     def test_expected_goal_rates_stay_within_model_limits(self):
         home_rate, away_rate, _ = app.estimate_rates(

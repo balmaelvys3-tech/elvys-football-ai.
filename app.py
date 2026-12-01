@@ -1431,8 +1431,6 @@ def prediction_history():
             seen_fixtures.add(identity)
             try:
                 prediction = json.loads(row["prediction_json"] or "{}")
-            try:
-                prediction = json.loads(row["prediction_json"] or "{}")
             except (TypeError, ValueError):
                 prediction = {}
             try:

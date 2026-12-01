@@ -20,6 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from markets import derive_markets
 from advanced_markets import derive_advanced_markets
 from context_analysis import derive_match_context
+from weather_context import derive_weather_context
 
 APP_TITLE = "ELVYS FOOTBALL AI"
 APP_VERSION = "5.0.0"
@@ -402,7 +403,7 @@ def score_distribution(lh, la):
     return matrix
 
 
-def make_prediction(results, home, away, match_date, league):
+def make_prediction(results, home, away, match_date, league, fixture=None):
     home_hist = team_history(results, home, match_date, league)
     away_hist = team_history(results, away, match_date, league)
     lh, la, sample = estimate_rates(
@@ -421,6 +422,7 @@ def make_prediction(results, home, away, match_date, league):
     })
     markets["method_note"] += " " + advanced["method_note"]
     context = derive_match_context(results, home, away, match_date, league)
+    context["weather"] = derive_weather_context(fixture or {"date": match_date})
 
     home_win = sum(x["probability"] for x in dist if x["home_goals"] > x["away_goals"])
     draw = sum(x["probability"] for x in dist if x["home_goals"] == x["away_goals"])
@@ -576,7 +578,7 @@ def status():
             "suspensions": "not_available",
             "lineups": "not_available",
             "pitch": "not_available",
-            "weather": "not_available",
+            "weather": "optional_open_meteo_requires_fixture_stadium_coordinates",
             "motivation": "not_available",
             "referee": "not_available"
         },
@@ -658,7 +660,7 @@ def fixtures(date: Optional[str] = Query(default=None)):
             league = row["_league"]
             fid = fixture_key(league, date, home_team, away_team)
             prediction = make_prediction(
-                result_rows, home_team, away_team, date, league
+                result_rows, home_team, away_team, date, league, fixture=row
             )
             save_prediction(fid, kickoff, league, home_team, away_team, prediction)
 

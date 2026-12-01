@@ -277,19 +277,20 @@ class PerformanceMetricsTests(unittest.TestCase):
 
     def test_performance_uses_separate_coverage_denominators(self):
         full_distribution = [
-            {"score": f"{h}-{a}", "probability": 1.0}
-            for h in range(9) for a in range(9)
+            {"score": f"{h}-{a}", "probability": 100.0 - index}
+            for index, (h, a) in enumerate(
+                ( (h, a) for h in range(9) for a in range(9) )
+            )
         ]
-        full_distribution.sort(key=lambda item: item["probability"], reverse=True)
         complete = {
-            "top_scores": [{"score": "0-1", "probability": 20.0}],
+            "top_scores": [{"score": "8-7", "probability": 21.0}],
             "distribution": full_distribution,
-            "outcomes": {"home_win": 40.0, "draw": 30.0, "away_win": 30.0}
+            "outcomes": {"home_win": 20.0, "draw": 20.0, "away_win": 60.0}
         }
         incomplete = {"top_scores": [], "distribution": [], "outcomes": {}}
         with app.db() as conn:
             for fixture, prediction, home_goals, away_goals in (
-                ("complete", complete, 0, 1),
+                ("complete", complete, 8, 7),
                 ("incomplete", incomplete, 1, 1),
             ):
                 conn.execute("""

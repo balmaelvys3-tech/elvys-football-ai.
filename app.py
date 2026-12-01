@@ -74,26 +74,36 @@ def normalize_name(value):
     value = unicodedata.normalize("NFKD", str(value or ""))
     value = "".join(c for c in value if not unicodedata.combining(c))
     return " ".join(value.casefold().replace("&", "and").split())
-
 def data_tree():
-    url = f"https://api.github.com/repos/{DATA_REPO}/git/trees/{DATA_BRANCH}?recursive=1"
+    url = (
+        f"https://raw.githubusercontent.com/"
+        f"{DATA_REPO}/{DATA_BRANCH}/build_summary.json"
+    )
+
     raw = cached_get(url)
     payload = json.loads(raw.decode("utf-8"))
-    if payload.get("truncated"):
-        raise RuntimeError("L'index GitHub est tronqué; impossible de charger toutes les compétitions.")
-    paths = [x["path"] for x in payload.get("tree", []) if x.get("type") == "blob"]
-    fixtures, results = [], []
-    suffix_f = f"fixtures_{SEASON_CODE}.csv"
-    suffix_r = f"results_{SEASON_CODE}.csv"
-    for path in paths:
-        if path.startswith("data/") and path.endswith("/" + suffix_f):
-            fixtures.append(path)
-        elif path.startswith("data/") and path.endswith("/" + suffix_r):
-            results.append(path)
-    if not fixtures and not results:
-        raise RuntimeError(f"Aucun fichier de saison {SEASON_CODE} trouvé dans Open Matchday.")
-    return sorted(fixtures), sorted(results)
 
+    fixtures = []
+    results = []
+
+    for item in payload.get("leagues", []):
+        folder = item.get("folder")
+
+        if not folder:
+            continue
+
+        fixtures_path = f"{folder}/fixtures_{SEASON_CODE}.csv"
+        results_path = f"{folder}/results_{SEASON_CODE}.csv"
+
+        fixtures.append(fixtures_path)
+        results.append(results_path)
+
+    if not fixtures and not results:
+        raise RuntimeError(
+            f"Aucune compétition trouvée pour la saison {SEASON_CODE}."
+        )
+
+    return sorted(fixtures), sorted(results)
 def csv_rows(path):
     url = f"https://raw.githubusercontent.com/{DATA_REPO}/{DATA_BRANCH}/{path}"
     raw = cached_get(url)

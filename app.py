@@ -440,7 +440,7 @@ def make_prediction(results, home, away, match_date, league):
         "sample": sample,
         "markets": markets,
         "context": context,
-        "model": "ELVYS Poisson-Elo V4.0 — Open Matchday"
+        "model": "ELVYS Poisson-Elo V4.1 — Open Matchday"
     }
 
 

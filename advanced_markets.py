@@ -4,8 +4,19 @@ Les colonnes sont souvent vides. Chaque marché impose donc un minimum
 d'observations et reste indisponible si l'échantillon est insuffisant.
 """
 import math
+import unicodedata
 from collections import Counter
 from datetime import datetime
+
+
+def _normalize(value):
+    value = unicodedata.normalize("NFKD", str(value or ""))
+    value = "".join(ch for ch in value if not unicodedata.combining(ch))
+    return " ".join(value.casefold().replace("&", "and").split())
+
+
+def _invert(result):
+    return {"1": "2", "X": "X", "2": "1"}[result]
 
 
 def _int_or_none(row, key):
@@ -26,13 +37,12 @@ def _date_before(row, target_date):
 
 
 def _team_role_history(results, team, role, target_date, league):
-    from app import normalize_name
-    team_key = normalize_name(team)
+    team_key = _normalize(team)
     field = "home" if role == "home" else "away"
     selected = [
         row for row in results
         if row.get("_league") == league
-        and normalize_name(row.get(field)) == team_key
+        and _normalize(row.get(field)) == team_key
         and _date_before(row, target_date)
     ]
     selected.sort(key=lambda row: row.get("date", ""), reverse=True)
@@ -70,12 +80,20 @@ def _htft(results, home, away, target_date, league):
 
     counts = Counter()
     total = 0
-    for row in home_rows + away_rows:
+    for row in home_rows:
         hh, ha = _int_or_none(row, "ht_home"), _int_or_none(row, "ht_away")
         fh, fa = _int_or_none(row, "ft_home"), _int_or_none(row, "ft_away")
         ht = "1" if hh > ha else "X" if hh == ha else "2"
         ft = "1" if fh > fa else "X" if fh == fa else "2"
         counts[f"{ht}/{ft}"] += 1
+        total += 1
+
+    for row in away_rows:
+        hh, ha = _int_or_none(row, "ht_home"), _int_or_none(row, "ht_away")
+        fh, fa = _int_or_none(row, "ft_home"), _int_or_none(row, "ft_away")
+        ht = "1" if hh > ha else "X" if hh == ha else "2"
+        ft = "1" if fh > fa else "X" if fh == fa else "2"
+        counts[f"{_invert(ht)}/{_invert(ft)}"] += 1
         total += 1
 
     # Lissage léger pour éviter les zéros absolus avec un petit échantillon.
@@ -115,8 +133,8 @@ def _count_market(results, home, away, target_date, league, metric):
     expected_away = sum(away_values) / len(away_values)
     expected_total = (expected_home + expected_away) / 2.0
     return {
-        "expected_home": round(expected_home, 2),
-        "expected_away": round(expected_away, 2),
+        "home_context_average": round(expected_home, 2),
+        "away_context_average": round(expected_away, 2),
         "expected_total": round(expected_total, 2)
     }, {"home_samples": len(home_values), "away_samples": len(away_values)}
 

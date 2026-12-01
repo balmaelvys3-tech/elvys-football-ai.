@@ -17,6 +17,7 @@ import requests
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import HTMLResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
+from markets import derive_markets
 
 APP_TITLE = "ELVYS FOOTBALL AI"
 APP_VERSION = "5.0.0"
@@ -424,6 +425,7 @@ def make_prediction(results, home, away, match_date, league):
             "away_win": round(away_win, 2)
         },
         "sample": sample,
+        "markets": derive_markets(dist),
         "model": "ELVYS Poisson-Elo V4.0 — Open Matchday"
     }
 

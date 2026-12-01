@@ -14,6 +14,7 @@ on:
       - feature-v5-market-data-coverage
       - feature-v5-weather-context
       - develop-v5
+      - feature/neon-postgres-persistence
   workflow_dispatch:
   pull_request:
     branches:
@@ -39,5 +40,10 @@ jobs:
         run: |
           python -c "from pathlib import Path; import re; html=Path('static/index.html').read_text(encoding='utf-8'); match=re.search(r'<script>(.*?)</script>', html, re.S); assert match, 'script block missing'; Path('/tmp/elvys-v5.js').write_text(match.group(1), encoding='utf-8')"
           node --check /tmp/elvys-v5.js
-      - name: Run tests
+      - name: Run SQLite and unit tests
         run: python -m unittest discover -s tests -v
+      - name: Run live Neon PostgreSQL smoke test (when secret is configured)
+        env:
+          DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+          DATABASE_PATH: ""
+        run: python -m unittest tests.test_neon_integration -v

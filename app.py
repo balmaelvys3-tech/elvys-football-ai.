@@ -1071,6 +1071,79 @@ def performance():
     }
 
 
+
+
+@app.get("/api/performance/competitions")
+def performance_by_competition():
+    """Performances séparées par compétition, avec dénominateurs propres."""
+    with db() as conn:
+        rows = conn.execute("""
+            SELECT league,prediction_json,home_goals,away_goals
+            FROM predictions WHERE settled=1
+        """).fetchall()
+
+    groups = {}
+    for row in rows:
+        league = row["league"] or "unknown"
+        item = groups.setdefault(league, {
+            "league": league, "matches_settled": 0,
+            "top1_evaluated": 0, "top1_hits": 0,
+            "top5_evaluated": 0, "top5_hits": 0,
+            "outcome_evaluated": 0, "outcome_hits": 0
+        })
+        item["matches_settled"] += 1
+        try:
+            pred = json.loads(row["prediction_json"] or "{}")
+        except (TypeError, ValueError):
+            pred = {}
+        actual_h, actual_a = row["home_goals"], row["away_goals"]
+        actual_score = f"{actual_h}-{actual_a}"
+
+        top = pred.get("top_scores", [])
+        if (isinstance(top, list) and top and isinstance(top[0], dict)
+                and isinstance(top[0].get("score"), str)):
+            item["top1_evaluated"] += 1
+            item["top1_hits"] += int(top[0]["score"] == actual_score)
+
+        distribution = pred.get("distribution", [])
+        valid = []
+        if isinstance(distribution, list):
+            for score in distribution:
+                if not isinstance(score, dict) or not isinstance(score.get("score"), str):
+                    continue
+                try:
+                    probability = float(score.get("probability"))
+                except (TypeError, ValueError):
+                    continue
+                if math.isfinite(probability) and 0 <= probability <= 100:
+                    valid.append((score["score"], probability))
+        ranked = sorted(valid, key=lambda x: x[1], reverse=True)
+        if len(ranked) >= 5:
+            item["top5_evaluated"] += 1
+            item["top5_hits"] += int(actual_score in {x[0] for x in ranked[:5]})
+
+        outcomes = pred.get("outcomes", {})
+        if isinstance(outcomes, dict):
+            try:
+                probs = [float(outcomes[k]) for k in ("home_win", "draw", "away_win")]
+            except (KeyError, TypeError, ValueError):
+                probs = []
+            if len(probs) == 3 and all(math.isfinite(p) and 0 <= p <= 100 for p in probs):
+                actual = 0 if actual_h > actual_a else 2 if actual_h < actual_a else 1
+                item["outcome_evaluated"] += 1
+                item["outcome_hits"] += int(max(range(3), key=lambda i: probs[i]) == actual)
+
+    output = []
+    for item in groups.values():
+        for market in ("top1", "top5", "outcome"):
+            count = item[f"{market}_evaluated"]
+            hits = item[f"{market}_hits"]
+            item[f"{market}_accuracy"] = round(100 * hits / count, 2) if count else None
+        output.append(item)
+    output.sort(key=lambda x: (-x["matches_settled"], x["league"]))
+    return {"competitions": output, "count": len(output)}
+
+
 @app.post("/api/settle")
 def settle():
     try:

@@ -108,8 +108,8 @@ class FrontendContractTests(unittest.TestCase):
             'id="resultsPanel"', 'id="resultsDate"', 'id="resultsMatches"',
             'id="livePanel"', 'id="liveMatches"', "/api/results?date=",
             'id="performanceDetails"', 'id="top5Hit"', 'id="outcomeHit"',
-            'id="scoreLogLoss"', 'id="outcomeBrier"', 'id="performanceCoverage"',
-            "function metricValue", "function loadPerformance",
+            'id="scoreLogLoss"', 'id="outcomeBrier"', 'id="performanceCoverage"', 'id="leaguePerformance"',
+            "function metricValue", "function loadPerformance", "function loadLeaguePerformance",
             "function resultCard", "function loadResults"
         ):
             with self.subTest(expected=expected):
@@ -345,6 +345,32 @@ class PerformanceMetricsTests(unittest.TestCase):
         self.assertEqual(metrics["outcome_evaluated"], 0)
         self.assertIsNone(metrics["top5_exact_rate"])
         self.assertIsNone(metrics["outcome_brier_score"])
+
+
+    def test_performance_is_grouped_by_competition_with_separate_coverage(self):
+        with app.db() as conn:
+            records = [
+                ("league-a", {"top_scores":[{"score":"1-0"}],
+                 "distribution":[{"score":f"{h}-{a}","probability":100-h-a}
+                    for h in range(3) for a in range(3)],
+                 "outcomes":{"home_win":70,"draw":20,"away_win":10}}, 1, 0),
+                ("league-b", {"top_scores":[], "distribution":[], "outcomes":{}}, 0, 0)
+            ]
+            for league, prediction, hg, ag in records:
+                conn.execute("""
+                    INSERT INTO predictions (
+                        fixture_id,kickoff,league,home,away,prediction_json,
+                        created_at,home_goals,away_goals,settled
+                    ) VALUES (?,?,?,?,?,?,?,?,?,1)
+                """, (league, "2026-12-01T12:00:00Z", league, "Home", "Away",
+                      json.dumps(prediction), "2026-12-01T10:00:00Z", hg, ag))
+        result = app.performance_by_competition()
+        self.assertEqual(result["count"], 2)
+        by_league = {x["league"]: x for x in result["competitions"]}
+        self.assertEqual(by_league["league-a"]["top1_accuracy"], 100.0)
+        self.assertEqual(by_league["league-a"]["outcome_accuracy"], 100.0)
+        self.assertEqual(by_league["league-b"]["top1_evaluated"], 0)
+        self.assertIsNone(by_league["league-b"]["top1_accuracy"])
 
 
 if __name__ == "__main__":

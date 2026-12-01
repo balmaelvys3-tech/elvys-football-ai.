@@ -7,6 +7,7 @@ on:
       - feature-v5-markets
       - feature-v5-historical-markets
       - feature-v5-context-analysis
+      - feature-v5-league-performance
       - feature-v5-weather-context
       - develop-v5
   workflow_dispatch:

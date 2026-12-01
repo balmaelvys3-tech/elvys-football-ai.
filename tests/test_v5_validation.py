@@ -285,7 +285,7 @@ class PerformanceMetricsTests(unittest.TestCase):
         complete = {
             "top_scores": [{"score": "8-7", "probability": 21.0}],
             "distribution": full_distribution,
-            "outcomes": {"home_win": 20.0, "draw": 20.0, "away_win": 60.0}
+            "outcomes": {"home_win": 60.0, "draw": 20.0, "away_win": 20.0}
         }
         incomplete = {"top_scores": [], "distribution": [], "outcomes": {}}
         with app.db() as conn:

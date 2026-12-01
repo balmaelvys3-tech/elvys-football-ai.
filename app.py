@@ -1,5 +1,5 @@
 import os
-import csv
+import cs
 import io
 import json
 import math
@@ -707,8 +707,8 @@ LIVE_LEAGUES = {
 "caf.champions": "Afrique · Ligue des champions CAF",
 "caf.confed": "Afrique · Coupe de la Confédération CAF",
 "rsa.1": "Afrique du Sud · Premier League",
-"nga.1": "Nigeria · Premier League",
-"gha.1": "Ghana · Premier League",
+
+
 }
 _live_cache = {"at": 0.0, "payload": None}
 _live_lock = threading.Lock()

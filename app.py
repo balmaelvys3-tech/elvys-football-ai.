@@ -1144,6 +1144,60 @@ def performance_by_competition():
     return {"competitions": output, "count": len(output)}
 
 
+
+@app.get("/api/performance/calibration")
+def performance_calibration():
+    """Reliability des probabilités 1X2 sur les prédictions déjà réglées."""
+    with db() as conn:
+        rows = conn.execute("""
+            SELECT prediction_json,home_goals,away_goals
+            FROM predictions WHERE settled=1
+        """).fetchall()
+
+    keys = ("home_win", "draw", "away_win")
+    buckets = {key: [{"lower": lower, "upper": lower + 10, "count": 0,
+                      "probability_sum": 0.0, "observed_sum": 0}
+                     for lower in range(0, 100, 10)] for key in keys}
+    for row in rows:
+        try:
+            prediction = json.loads(row["prediction_json"] or "{}")
+        except (TypeError, ValueError):
+            continue
+        outcomes = prediction.get("outcomes", {})
+        if not isinstance(outcomes, dict):
+            continue
+        try:
+            raw = [float(outcomes[key]) for key in keys]
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not all(math.isfinite(value) and 0 <= value <= 100 for value in raw):
+            continue
+        total = sum(raw)
+        if total <= 0:
+            continue
+        probabilities = [value / total * 100 for value in raw]
+        actual = 0 if row["home_goals"] > row["away_goals"] else 2 if row["home_goals"] < row["away_goals"] else 1
+        for index, key in enumerate(keys):
+            probability = probabilities[index]
+            bucket = buckets[key][min(9, int(probability // 10))]
+            bucket["count"] += 1
+            bucket["probability_sum"] += probability
+            bucket["observed_sum"] += int(actual == index)
+
+    output = {}
+    for key, values in buckets.items():
+        output[key] = []
+        for bucket in values:
+            count = bucket["count"]
+            output[key].append({
+                "range": str(bucket["lower"]) + "-" + str(bucket["upper"]) + "%",
+                "count": count,
+                "mean_predicted": round(bucket["probability_sum"] / count, 2) if count else None,
+                "observed_rate": round(100 * bucket["observed_sum"] / count, 2) if count else None
+            })
+    return {"outcomes": output, "matches_settled": len(rows),
+            "note": "Chaque classe 1X2 est évaluée séparément. Les petits effectifs restent incertains."}
+
 @app.post("/api/settle")
 def settle():
     try:

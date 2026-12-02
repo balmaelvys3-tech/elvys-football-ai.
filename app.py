@@ -751,27 +751,21 @@ def settle_from_results(results):
             WHERE p.settled=0 OR s.fixture_id IS NULL
         """).fetchall()
 
-        result_index = {}
+        valid_results = []
         for result in results:
             score = valid_score(result)
-            if score is None:
-                continue
-            key = (
-                result.get("_league"),
-                (result.get("date") or "")[:10],
-                normalize_name(result.get("home")),
-                normalize_name(result.get("away"))
-            )
-            result_index[key] = (score, result)
+            if score is not None:
+                valid_results.append((score, result))
 
         for item in pending:
-            key = (
-                item["league"],
-                (item["kickoff"] or "")[:10],
-                normalize_name(item["home"]),
-                normalize_name(item["away"])
-            )
-            match = result_index.get(key)
+            match = next((
+                (score, result) for score, result in valid_results
+                if same_fixture_identity(
+                    item["league"], item["kickoff"], item["home"], item["away"],
+                    result.get("_league"), result.get("date"),
+                    result.get("home"), result.get("away")
+                )
+            ), None)
             if match is None:
                 continue
             score, result = match

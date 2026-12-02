@@ -1963,3 +1963,7 @@ def settle():
         }
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc)[:200])
+
+# Historical walk-forward simulation; kept separate from locked live predictions.
+from backtesting import router as backtesting_router
+app.include_router(backtesting_router)

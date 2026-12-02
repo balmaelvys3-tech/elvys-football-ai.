@@ -23,7 +23,7 @@ class WalkForwardBacktestTests(unittest.TestCase):
         self.assertTrue(report["does_not_modify_prediction_history"])
         self.assertEqual(report["matches_evaluated"], 1)
         self.assertEqual(report["matches"][0]["actual_score"], "1-0")
-        self.assertIn("outcome_brier", report["metrics"])
+        self.assertIn("one_x_two_brier", report["metrics"])
 
     def test_date_filter_and_limit_are_respected(self):
         report = walk_forward_report(self.rows, "2026-11-20", "2026-12-01", limit=2)

@@ -1,0 +1,83 @@
+import unittest
+from datetime import date
+
+from app import (
+    elo_ratings,
+    league_baseline,
+    make_prediction,
+    score_distribution,
+    team_history,
+)
+
+
+class PredictionQualityTests(unittest.TestCase):
+    def setUp(self):
+        self.past = [
+            {"_league": "TEST_LEAGUE", "date": "2026-11-20", "home": "Alpha FC",
+             "away": "Beta FC", "ft_home": "2", "ft_away": "0"},
+            {"_league": "TEST_LEAGUE", "date": "2026-11-24", "home": "Gamma FC",
+             "away": "Alpha FC", "ft_home": "1", "ft_away": "1"},
+            {"_league": "TEST_LEAGUE", "date": "2026-11-27", "home": "Beta FC",
+             "away": "Gamma FC", "ft_home": "0", "ft_away": "1"},
+            {"_league": "TEST_LEAGUE", "date": "2026-11-29", "home": "Alpha FC",
+             "away": "Gamma FC", "ft_home": "3", "ft_away": "1"},
+        ]
+        self.target_date = "2026-12-01"
+
+    def test_same_day_and_future_results_never_leak_into_features(self):
+        contaminated = self.past + [
+            {"_league": "TEST_LEAGUE", "date": "2026-12-01", "home": "Alpha FC",
+             "away": "Beta FC", "ft_home": "0", "ft_away": "7"},
+            {"_league": "TEST_LEAGUE", "date": "2026-12-10", "home": "Alpha FC",
+             "away": "Gamma FC", "ft_home": "8", "ft_away": "0"},
+        ]
+        self.assertEqual(
+            league_baseline(self.past, "TEST_LEAGUE", self.target_date),
+            league_baseline(contaminated, "TEST_LEAGUE", self.target_date),
+        )
+        self.assertEqual(
+            elo_ratings(self.past, "TEST_LEAGUE", self.target_date),
+            elo_ratings(contaminated, "TEST_LEAGUE", self.target_date),
+        )
+        self.assertEqual(
+            team_history(self.past, "Alpha FC", self.target_date, "TEST_LEAGUE"),
+            team_history(contaminated, "Alpha FC", self.target_date, "TEST_LEAGUE"),
+        )
+
+    def test_score_probabilities_are_valid_and_normalized(self):
+        distribution = score_distribution(1.45, 1.10)
+        self.assertTrue(distribution)
+        self.assertAlmostEqual(
+            sum(item["probability"] for item in distribution), 100.0, places=2
+        )
+        self.assertTrue(all(item["probability"] >= 0 for item in distribution))
+        self.assertEqual(len({item["score"] for item in distribution}), len(distribution))
+
+    def test_prediction_has_one_exact_score_and_coherent_1x2(self):
+        prediction = make_prediction(
+            self.past, "Alpha FC", "Beta FC", self.target_date, "TEST_LEAGUE"
+        )
+        self.assertEqual(len(prediction["top_scores"]), 1)
+        self.assertEqual(len(prediction["top_scores"][0]["score"].split("-")), 2)
+        probabilities = prediction["outcomes"]
+        self.assertAlmostEqual(
+            probabilities["home_win"] + probabilities["draw"] + probabilities["away_win"],
+            100.0, places=1
+        )
+        self.assertAlmostEqual(
+            sum(x["probability"] for x in prediction["distribution"]), 100.0, places=2
+        )
+
+    def test_other_competitions_do_not_change_league_baseline(self):
+        unrelated = self.past + [
+            {"_league": "OTHER_LEAGUE", "date": "2026-11-30", "home": "Alpha FC",
+             "away": "Beta FC", "ft_home": "9", "ft_away": "0"}
+        ]
+        self.assertEqual(
+            league_baseline(self.past, "TEST_LEAGUE", self.target_date),
+            league_baseline(unrelated, "TEST_LEAGUE", self.target_date),
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

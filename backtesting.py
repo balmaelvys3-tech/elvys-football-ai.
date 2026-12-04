@@ -31,6 +31,7 @@ def _distribution_metrics(distribution, actual_h, actual_a):
         "actual_score_probability": exact_probability,
         "outcome_hit": max(outcomes, key=outcomes.get) == actual_key,
         "outcome_brier": sum((outcomes[k] - float(k == actual_key)) ** 2 for k in outcomes),
+        "outcome_log_loss": -math.log(max(SCORE_PROBABILITY_FLOOR, outcomes[actual_key])),
         "outcome_probabilities": outcomes,
     }
 
@@ -45,7 +46,7 @@ def _aggregate_metrics(items):
     if not n:
         return {"matches": 0, "exact_score_top1_rate": None, "exact_score_top5_rate": None,
                 "one_x_two_accuracy": None, "one_x_two_brier": None,
-                "exact_score_log_loss": None, "score_probability_missing": 0, "score_probability_samples": 0}
+                "one_x_two_log_loss": None, "exact_score_log_loss": None, "score_probability_missing": 0, "score_probability_samples": 0}
     exact = sum(x["exact_hit"] for x in items)
     top5 = sum(x["top5_hit"] for x in items)
     outcome = sum(x["outcome_hit"] for x in items)
@@ -58,6 +59,7 @@ def _aggregate_metrics(items):
         "one_x_two_hits": outcome,
         "one_x_two_accuracy": round(100 * outcome / n, 2),
         "one_x_two_brier": round(sum(x["outcome_brier"] for x in items) / n, 5),
+        "one_x_two_log_loss": round(sum(x["outcome_log_loss"] for x in items) / n, 5),
         "exact_score_log_loss": round(-sum(math.log(max(SCORE_PROBABILITY_FLOOR, x["actual_score_probability"] or 0.0)) for x in items) / n, 5),
         "score_probability_missing": sum(x["actual_score_probability"] is None for x in items),
         "score_probability_samples": n,
@@ -123,6 +125,7 @@ def walk_forward_report(results, start_date, end_date, limit=200):
     current_items = [{
         "exact_hit": x["exact_hit"], "top5_hit": x["top5_hit"],
         "outcome_hit": x["outcome_hit"], "outcome_brier": x["outcome_brier"],
+        "outcome_log_loss": x["outcome_log_loss"],
         "actual_score_probability": x["actual_score_probability"] / 100 if x["actual_score_probability"] is not None else None,
     } for x in evaluated]
     baseline_items = [{
@@ -146,6 +149,7 @@ def walk_forward_report(results, start_date, end_date, limit=200):
             "league_average_baseline": baseline_metrics,
             "comparison": {
                 "one_x_two_brier_delta_current_minus_baseline": round_delta(current_metrics, baseline_metrics, "one_x_two_brier"),
+                "one_x_two_log_loss_delta_current_minus_baseline": round_delta(current_metrics, baseline_metrics, "one_x_two_log_loss"),
                 "one_x_two_accuracy_delta_percentage_points": round_delta(current_metrics, baseline_metrics, "one_x_two_accuracy"),
                 "exact_top1_delta_percentage_points": round_delta(current_metrics, baseline_metrics, "exact_score_top1_rate"),
                 "exact_top5_delta_percentage_points": round_delta(current_metrics, baseline_metrics, "exact_score_top5_rate"),

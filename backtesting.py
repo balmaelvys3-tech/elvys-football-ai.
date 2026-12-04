@@ -117,6 +117,7 @@ def walk_forward_report(results, start_date, end_date, limit=200):
                 "exact_hit": baseline["exact_hit"], "top5_hit": baseline["top5_hit"],
                 "actual_score_probability": round(baseline["actual_score_probability"] * 100, 3) if baseline["actual_score_probability"] is not None else None,
                 "outcome_hit": baseline["outcome_hit"], "outcome_brier": baseline["outcome_brier"],
+                "outcome_log_loss": baseline["outcome_log_loss"],
             },
         })
 
@@ -131,6 +132,7 @@ def walk_forward_report(results, start_date, end_date, limit=200):
     baseline_items = [{
         "exact_hit": x["baseline"]["exact_hit"], "top5_hit": x["baseline"]["top5_hit"],
         "outcome_hit": x["baseline"]["outcome_hit"], "outcome_brier": x["baseline"]["outcome_brier"],
+        "outcome_log_loss": x["baseline"]["outcome_log_loss"],
         "actual_score_probability": x["baseline"]["actual_score_probability"] / 100 if x["baseline"]["actual_score_probability"] is not None else None,
     } for x in evaluated]
     current_metrics = _aggregate_metrics(current_items)

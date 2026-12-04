@@ -661,15 +661,18 @@ def score_distribution(lh, la):
     for h in range(MAX_GOALS + 1):
         for a in range(MAX_GOALS + 1):
             p = poisson(h, lh) * poisson(a, la)
-            # Correction Dixon-Coles des quatre scores faibles.
+            # Facteurs Dixon-Coles standards pour les quatre scores faibles.
+            # Avec les bornes de rho (-0.15..0.05) et des taux attendus
+            # (lambda_home <= 3.8, lambda_away <= 3.5), ces facteurs restent
+            # strictement positifs : aucun plancher artificiel n'est requis.
             if h == 0 and a == 0:
-                p *= max(0.70, 1 - lh * la * rho)
+                p *= 1 - lh * la * rho
             elif h == 0 and a == 1:
-                p *= max(0.70, 1 + lh * rho)
+                p *= 1 + lh * rho
             elif h == 1 and a == 0:
-                p *= max(0.70, 1 + la * rho)
+                p *= 1 + la * rho
             elif h == 1 and a == 1:
-                p *= max(0.70, 1 - rho)
+                p *= 1 - rho
 
             matrix.append({
                 "score": f"{h}-{a}",

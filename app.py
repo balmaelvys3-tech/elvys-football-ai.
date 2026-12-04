@@ -452,7 +452,9 @@ def recency_weight(match_date, target_date):
 
 
 def team_history(results, team, before_date, league):
-    key = normalize_name(team)
+    # Utilise les mêmes alias sûrs que l'identification des rencontres
+    # afin de ne pas perdre l'historique d'un club selon la variante du nom.
+    key = canonical_team_name(team)
     history = []
     try:
         target_date = datetime.strptime(before_date[:10], "%Y-%m-%d").date()
@@ -466,8 +468,8 @@ def team_history(results, team, before_date, league):
         if not match_day or match_day >= target_date:
             continue
 
-        home_key = normalize_name(row.get("home"))
-        away_key = normalize_name(row.get("away"))
+        home_key = canonical_team_name(row.get("home"))
+        away_key = canonical_team_name(row.get("away"))
         if key not in (home_key, away_key):
             continue
 
@@ -547,8 +549,8 @@ def elo_ratings(results, league, before_date):
             continue
         day = parse_date(row)
         score = valid_score(row)
-        home = normalize_name(row.get("home"))
-        away = normalize_name(row.get("away"))
+        home = canonical_team_name(row.get("home"))
+        away = canonical_team_name(row.get("away"))
         if day and day < target_date and score is not None and home and away:
             matches.append((day, home, away, score[0], score[1]))
 

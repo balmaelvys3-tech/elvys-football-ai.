@@ -1,4 +1,6 @@
+import math
 import unittest
+from unittest.mock import patch
 
 from backtesting import walk_forward_report
 
@@ -25,10 +27,28 @@ class WalkForwardBacktestTests(unittest.TestCase):
         self.assertEqual(report["matches"][0]["actual_score"], "1-0")
         self.assertIn("one_x_two_brier", report["metrics"])
 
-    def test_date_filter_and_limit_are_respected(self):
+    def test_date_filter_and_limit_report_true_available_count(self):
         report = walk_forward_report(self.rows, "2026-11-20", "2026-12-01", limit=2)
         self.assertEqual(report["matches_evaluated"], 2)
+        self.assertEqual(report["matches_available_in_period"], 4)
         self.assertTrue(report["truncated_at_limit"])
+
+    def test_missing_exact_score_probability_is_penalized_not_dropped(self):
+        rows = [{
+            "_league": "TEST", "date": "2026-12-01", "home": "Alpha FC",
+            "away": "Beta FC", "ft_home": "10", "ft_away": "9",
+        }]
+        mocked_prediction = {
+            "top_scores": [{"score": "0-0"}],
+            "distribution": [{"score": "0-0", "probability": 100.0}],
+            "outcomes": {"home_win": 40.0, "draw": 30.0, "away_win": 30.0},
+        }
+        with patch("backtesting.make_prediction", return_value=mocked_prediction):
+            report = walk_forward_report(rows, "2026-12-01", "2026-12-01")
+        self.assertEqual(report["metrics"]["score_probability_samples"], 1)
+        self.assertEqual(report["metrics"]["score_probability_missing"], 1)
+        self.assertTrue(math.isfinite(report["metrics"]["exact_score_log_loss"]))
+        self.assertGreater(report["metrics"]["exact_score_log_loss"], 10)
 
     def test_invalid_or_reversed_dates_are_rejected(self):
         with self.assertRaises(ValueError):
@@ -39,8 +59,10 @@ class WalkForwardBacktestTests(unittest.TestCase):
     def test_empty_period_returns_null_rates_not_fake_zeros(self):
         report = walk_forward_report(self.rows, "2027-01-01", "2027-01-05")
         self.assertEqual(report["matches_evaluated"], 0)
+        self.assertEqual(report["matches_available_in_period"], 0)
         self.assertIsNone(report["metrics"]["one_x_two_accuracy"])
         self.assertIsNone(report["metrics"]["one_x_two_brier"])
+        self.assertIsNone(report["metrics"]["exact_score_log_loss"])
 
 
 if __name__ == "__main__":

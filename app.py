@@ -422,7 +422,7 @@ def detect_schedule_conflicts(fixtures):
         league = row.get("_league") or row.get("league") or "unknown"
         home = (row.get("home") or "").strip()
         away = (row.get("away") or "").strip()
-        for team in {normalize_name(home), normalize_name(away)} - {""}:
+        for team in {canonical_team_name(home), canonical_team_name(away)} - {""}:
             appearances.setdefault((day, kickoff, team), []).append({
                 "index": index, "league": league,
                 "home": home, "away": away
@@ -437,8 +437,8 @@ def detect_schedule_conflicts(fixtures):
         conflicts.append({
             "date": day,
             "time": kickoff,
-            "team": entries[0]["home"] if normalize_name(entries[0]["home"]) == team else (
-                entries[0]["away"] if normalize_name(entries[0]["away"]) == team else team
+            "team": entries[0]["home"] if canonical_team_name(entries[0]["home"]) == team else (
+                entries[0]["away"] if canonical_team_name(entries[0]["away"]) == team else team
             ),
             "fixtures": [
                 {"league": item["league"], "home": item["home"], "away": item["away"]}

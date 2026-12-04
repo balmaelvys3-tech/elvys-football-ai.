@@ -1,6 +1,7 @@
 import unittest
 
-from app import canonical_team_name, teams_match, same_fixture_identity, fixture_key
+from app import (canonical_team_name, teams_match, same_fixture_identity, fixture_key,
+                 matching_result_for_prediction)
 
 
 class FixtureIdentityTests(unittest.TestCase):
@@ -35,6 +36,46 @@ class FixtureIdentityTests(unittest.TestCase):
         self.assertFalse(teams_match("Eagles", "Go Ahead Eagles"))
         self.assertFalse(teams_match("Oss", "Osasuna"))
 
+
+
+    def test_deportivo_la_coruna_abbreviation_matches_without_generic_alias(self):
+        self.assertEqual(canonical_team_name("Dep. A Coruna"), "deportivo la coruna")
+        self.assertTrue(teams_match("Dep. A Coruna", "Deportivo La Coruna"))
+        self.assertFalse(teams_match("Deportivo", "Deportivo La Coruna"))
+
+    def test_fixture_key_is_stable_for_deportivo_la_coruna_alias(self):
+        self.assertEqual(
+            fixture_key("ESP_CUP", "2026-12-02", "Portugalete", "Dep. A Coruna"),
+            fixture_key("ESP_CUP", "2026-12-02", "Portugalete", "Deportivo La Coruna")
+        )
+
+    def test_matching_result_refuses_conflicting_final_scores(self):
+        prediction = {
+            "league": "ESP_CUP", "kickoff": "2026-12-02T18:00:00",
+            "home": "Portugalete", "away": "Dep. A Coruna"
+        }
+        results = [
+            ((2, 1), {"_league": "ESP_CUP", "date": "2026-12-02",
+                      "home": "Portugalete", "away": "Deportivo La Coruna"}),
+            ((3, 1), {"_league": "ESP_CUP", "date": "2026-12-02",
+                      "home": "Portugalete", "away": "Deportivo La Coruna"})
+        ]
+        self.assertIsNone(matching_result_for_prediction(prediction, results))
+
+    def test_matching_result_prefers_richer_duplicate_with_same_score(self):
+        prediction = {
+            "league": "ESP_CUP", "kickoff": "2026-12-02T18:00:00",
+            "home": "Portugalete", "away": "Dep. A Coruna"
+        }
+        basic = {"_league": "ESP_CUP", "date": "2026-12-02",
+                 "home": "Portugalete", "away": "Deportivo La Coruna"}
+        rich = dict(basic, home_corners="4", away_corners="6",
+                    home_yellow="2", away_yellow="1")
+        score, chosen = matching_result_for_prediction(
+            prediction, [((2, 1), basic), ((2, 1), rich)]
+        )
+        self.assertEqual(score, (2, 1))
+        self.assertEqual(chosen, rich)
 
 if __name__ == "__main__":
     unittest.main()

@@ -397,6 +397,17 @@ def fixture_time_key(row):
         return None
 
 
+def fixture_kickoff_info(match_date, row):
+    """Retourne l'horodatage de stockage et indique si l'heure est réelle."""
+    time_key = fixture_time_key(row)
+    if time_key:
+        # Open Matchday documente les heures en convention fixe CET-1 (UTC+1).
+        return f"{match_date}T{time_key}:00+01:00", True
+    # La base exige un kickoff non nul : midi sert uniquement de clé technique.
+    # Cette valeur ne doit jamais être affichée ni utilisée pour filtrer le match.
+    return f"{match_date}T12:00:00+01:00", False
+
+
 def detect_schedule_conflicts(fixtures):
     """
     Repère une équipe présente dans plusieurs rencontres le même jour
@@ -411,7 +422,7 @@ def detect_schedule_conflicts(fixtures):
         league = row.get("_league") or row.get("league") or "unknown"
         home = (row.get("home") or "").strip()
         away = (row.get("away") or "").strip()
-        for team in {normalize_name(home), normalize_name(away)} - {""}:
+        for team in {canonical_team_name(home), canonical_team_name(away)} - {""}:
             appearances.setdefault((day, kickoff, team), []).append({
                 "index": index, "league": league,
                 "home": home, "away": away
@@ -426,8 +437,8 @@ def detect_schedule_conflicts(fixtures):
         conflicts.append({
             "date": day,
             "time": kickoff,
-            "team": entries[0]["home"] if normalize_name(entries[0]["home"]) == team else (
-                entries[0]["away"] if normalize_name(entries[0]["away"]) == team else team
+            "team": entries[0]["home"] if canonical_team_name(entries[0]["home"]) == team else (
+                entries[0]["away"] if canonical_team_name(entries[0]["away"]) == team else team
             ),
             "fixtures": [
                 {"league": item["league"], "home": item["home"], "away": item["away"]}
@@ -452,7 +463,9 @@ def recency_weight(match_date, target_date):
 
 
 def team_history(results, team, before_date, league):
-    key = normalize_name(team)
+    # Utilise les mêmes alias sûrs que l'identification des rencontres
+    # afin de ne pas perdre l'historique d'un club selon la variante du nom.
+    key = canonical_team_name(team)
     history = []
     try:
         target_date = datetime.strptime(before_date[:10], "%Y-%m-%d").date()
@@ -466,8 +479,8 @@ def team_history(results, team, before_date, league):
         if not match_day or match_day >= target_date:
             continue
 
-        home_key = normalize_name(row.get("home"))
-        away_key = normalize_name(row.get("away"))
+        home_key = canonical_team_name(row.get("home"))
+        away_key = canonical_team_name(row.get("away"))
         if key not in (home_key, away_key):
             continue
 
@@ -547,8 +560,8 @@ def elo_ratings(results, league, before_date):
             continue
         day = parse_date(row)
         score = valid_score(row)
-        home = normalize_name(row.get("home"))
-        away = normalize_name(row.get("away"))
+        home = canonical_team_name(row.get("home"))
+        away = canonical_team_name(row.get("away"))
         if day and day < target_date and score is not None and home and away:
             matches.append((day, home, away, score[0], score[1]))
 
@@ -661,15 +674,18 @@ def score_distribution(lh, la):
     for h in range(MAX_GOALS + 1):
         for a in range(MAX_GOALS + 1):
             p = poisson(h, lh) * poisson(a, la)
-            # Correction Dixon-Coles des quatre scores faibles.
+            # Facteurs Dixon-Coles standards pour les quatre scores faibles.
+            # Avec les bornes de rho (-0.15..0.05) et des taux attendus
+            # (lambda_home <= 3.8, lambda_away <= 3.5), ces facteurs restent
+            # strictement positifs : aucun plancher artificiel n'est requis.
             if h == 0 and a == 0:
-                p *= max(0.70, 1 - lh * la * rho)
+                p *= 1 - lh * la * rho
             elif h == 0 and a == 1:
-                p *= max(0.70, 1 + lh * rho)
+                p *= 1 + lh * rho
             elif h == 1 and a == 0:
-                p *= max(0.70, 1 + la * rho)
+                p *= 1 + la * rho
             elif h == 1 and a == 1:
-                p *= max(0.70, 1 - rho)
+                p *= 1 - rho
 
             matrix.append({
                 "score": f"{h}-{a}",
@@ -1128,18 +1144,14 @@ def fixtures(date: Optional[str] = Query(default=None)):
             if not home_team or not away_team:
                 continue
 
-            time_value = (row.get("time") or "").strip()
-            if len(time_value) == 5:
-                kickoff = f"{date}T{time_value}:00+01:00"
-            else:
-                kickoff = f"{date}T12:00:00+01:00"
+            kickoff, kickoff_time_known = fixture_kickoff_info(date, row)
 
-            try:
+            # Sans heure source, ne pas inventer midi ni exclure le match
+            # comme s'il avait déjà commencé.
+            if kickoff_time_known:
                 kickoff_dt = datetime.fromisoformat(kickoff).astimezone(timezone.utc)
                 if kickoff_dt <= now_utc:
                     continue
-            except ValueError:
-                pass
 
             league = row["_league"]
             fid = fixture_key(league, date, home_team, away_team)
@@ -1157,7 +1169,8 @@ def fixtures(date: Optional[str] = Query(default=None)):
             locked = json.loads(saved["prediction_json"])
             out.append({
                 "id": fid,
-                "time": kickoff,
+                "time": kickoff if kickoff_time_known else None,
+                "kickoff_time_known": kickoff_time_known,
                 "status": "NS",
                 "league": league,
                 "home": home_team,
@@ -1173,7 +1186,7 @@ def fixtures(date: Optional[str] = Query(default=None)):
                 "context": locked.get("context", {})
             })
 
-        out.sort(key=lambda x: x["time"])
+        out.sort(key=lambda x: x["time"] or f"{date}T12:00:00+01:00")
         return {
             "date": date,
             "fixtures": out,

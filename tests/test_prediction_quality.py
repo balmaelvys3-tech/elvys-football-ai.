@@ -125,6 +125,43 @@ class PredictionQualityTests(unittest.TestCase):
         low = bayesian_shrink_rate(0.0, 1.2, 5, prior_matches=6)
         self.assertAlmostEqual(high - 1.2, 1.2 - low, places=10)
 
+    def test_explicit_team_aliases_share_history_and_elo_identity(self):
+        rows = [
+            {"_league": "TEST_LEAGUE", "date": "2026-11-20",
+             "home": "G.A. Eagles", "away": "Beta FC",
+             "ft_home": "2", "ft_away": "0"},
+            {"_league": "TEST_LEAGUE", "date": "2026-11-24",
+             "home": "Gamma FC", "away": "Go Ahead Eagles",
+             "ft_home": "1", "ft_away": "1"},
+        ]
+
+        history_short = team_history(
+            rows, "GA Eagles", self.target_date, "TEST_LEAGUE"
+        )
+        history_full = team_history(
+            rows, "Go Ahead Eagles", self.target_date, "TEST_LEAGUE"
+        )
+        self.assertEqual(history_short, history_full)
+        self.assertEqual(len(history_short), 2)
+
+        ratings, _ = elo_ratings(rows, "TEST_LEAGUE", self.target_date)
+        self.assertIn("go ahead eagles", ratings)
+        self.assertNotIn("g a eagles", ratings)
+
+    def test_deportivo_alias_does_not_split_team_history(self):
+        rows = [
+            {"_league": "TEST_LEAGUE", "date": "2026-11-20",
+             "home": "Deportivo de La Coruña", "away": "Beta FC",
+             "ft_home": "1", "ft_away": "0"},
+            {"_league": "TEST_LEAGUE", "date": "2026-11-24",
+             "home": "Gamma FC", "away": "Dep. A Coruña",
+             "ft_home": "0", "ft_away": "0"},
+        ]
+        history = team_history(
+            rows, "Deportivo La Coruna", self.target_date, "TEST_LEAGUE"
+        )
+        self.assertEqual(len(history), 2)
+
     def test_other_competitions_do_not_change_league_baseline(self):
         unrelated = self.past + [
             {"_league": "OTHER_LEAGUE", "date": "2026-11-30", "home": "Alpha FC",

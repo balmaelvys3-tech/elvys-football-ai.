@@ -1,6 +1,7 @@
 import unittest
 
-from app import (canonical_team_name, teams_match, same_fixture_identity, fixture_key,\n                 matching_result_for_prediction)
+from app import (canonical_team_name, teams_match, same_fixture_identity, fixture_key,
+                 matching_result_for_prediction)
 
 
 class FixtureIdentityTests(unittest.TestCase):
@@ -75,5 +76,6 @@ class FixtureIdentityTests(unittest.TestCase):
         )
         self.assertEqual(score, (2, 1))
         self.assertEqual(chosen, rich)
-\nif __name__ == "__main__":
+
+if __name__ == "__main__":
     unittest.main()

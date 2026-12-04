@@ -1,4 +1,8 @@
-fastapi>=0.110,<1
+# Keep FastAPI on the last pre-native-OpenTelemetry line.
+# FastAPI 0.142+ calls OpenTelemetry get_logger with positional arguments
+# that newer OpenTelemetry API versions reject, causing every ASGI request
+# to fail with HTTP 500 when a logger provider is configured.
+fastapi==0.141.1
 uvicorn[standard]>=0.27,<1
 requests>=2.31,<3
 psycopg2-binary>=2.9,<3

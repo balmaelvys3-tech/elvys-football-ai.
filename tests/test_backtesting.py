@@ -107,5 +107,27 @@ class WalkForwardBacktestTests(unittest.TestCase):
         self.assertAlmostEqual(away_avg, 1.00625, places=7)
 
 
+    def test_offset_paginates_without_overlap_and_reports_next_offset(self):
+        first = walk_forward_report(self.rows, "2026-11-20", "2026-12-01", limit=2, offset=0)
+        second = walk_forward_report(self.rows, "2026-11-20", "2026-12-01", limit=2, offset=2)
+        self.assertEqual(first["matches_evaluated"], 2)
+        self.assertEqual(first["next_offset"], 2)
+        self.assertTrue(first["has_more"])
+        self.assertEqual(second["matches_evaluated"], 2)
+        self.assertIsNone(second["next_offset"])
+        first_ids = {(x["date"], x["home"], x["away"]) for x in first["matches"]}
+        second_ids = {(x["date"], x["home"], x["away"]) for x in second["matches"]}
+        self.assertFalse(first_ids & second_ids)
+
+    def test_offset_must_be_non_negative(self):
+        with self.assertRaises(ValueError):
+            walk_forward_report(self.rows, "2026-11-20", "2026-12-01", offset=-1)
+
+    def test_score_frequency_is_page_scoped(self):
+        report = walk_forward_report(self.rows, "2026-12-01", "2026-12-01")
+        self.assertEqual(report["prediction_score_frequency_scope"], "current_page_only")
+        self.assertEqual(sum(x["count"] for x in report["prediction_score_frequency"]), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

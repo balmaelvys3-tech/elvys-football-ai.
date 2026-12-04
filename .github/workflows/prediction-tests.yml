@@ -2,7 +2,7 @@ name: Prediction engine tests
 
 on:
   push:
-    branches: [develop-v5, "feature/**"]
+    branches: [develop-v5, "feature/**", "feat/**"]
   pull_request:
     branches: [develop-v5]
 

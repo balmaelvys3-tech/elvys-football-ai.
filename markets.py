@@ -105,9 +105,27 @@ def derive_markets(distribution: List[dict]) -> dict:
         },
         "unavailable": unavailable,
         "data_quality": data_quality,
+        "sources": {
+            "1x2": "score_distribution",
+            "double_chance": "score_distribution",
+            "btts": "score_distribution",
+            "over_under": "score_distribution",
+            "european_handicap": "score_distribution",
+            "ht_ft": "historical_half_time_samples",
+            "cards": "historical_card_samples",
+            "corners": "historical_corner_samples"
+        },
+        "consistency": {
+            "core_markets_share_score_distribution": True,
+            "independent_historical_markets": ["ht_ft", "cards", "corners"],
+            "probability_unit": "percent",
+            "rounding_decimals": 2
+        },
         "method_note": (
-            "Probabilités dérivées de la distribution Poisson-Dixon-Coles "
-            "des scores finaux. Les marchés dérivés partagent le même modèle "
-            "et ne constituent pas des confirmations indépendantes."
+            "1X2, double chance, BTTS, over/under et handicap européen "
+            "sont agrégés depuis une seule distribution de scores FT. "
+            "HT/FT, cartons et corners sont des estimations historiques "
+            "distinctes et ne doivent pas être interprétés comme des "
+            "conséquences mathématiques du score exact."
         )
     }

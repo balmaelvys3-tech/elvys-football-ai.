@@ -69,6 +69,30 @@ class PredictionQualityTests(unittest.TestCase):
             sum(x["probability"] for x in prediction["distribution"]), 100.0, places=2
         )
 
+    def test_api_1x2_outcomes_are_exactly_the_same_as_market_probabilities(self):
+        prediction = make_prediction(
+            self.past, "Alpha FC", "Beta FC", self.target_date, "TEST_LEAGUE"
+        )
+        market = prediction["markets"]["available"]["1x2"]
+        outcomes = prediction["outcomes"]
+        self.assertEqual(outcomes["home_win"], market["1"])
+        self.assertEqual(outcomes["draw"], market["X"])
+        self.assertEqual(outcomes["away_win"], market["2"])
+        self.assertAlmostEqual(sum(outcomes.values()), 100.0, places=2)
+
+    def test_prediction_exposes_core_and_independent_market_sources(self):
+        prediction = make_prediction(
+            self.past, "Alpha FC", "Beta FC", self.target_date, "TEST_LEAGUE"
+        )
+        consistency = prediction["market_consistency"]
+        self.assertTrue(consistency["score_exact_and_core_markets_share_distribution"])
+        self.assertEqual(
+            consistency["score_exact_top1"],
+            prediction["top_scores"][0]["score"]
+        )
+        self.assertIn("1x2", consistency["core_markets"])
+        self.assertIn("cards", consistency["independent_historical_markets"])
+
     def test_elo_adjustment_is_shrunk_for_small_team_samples(self):
         from unittest.mock import patch
 

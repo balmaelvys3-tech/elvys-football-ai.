@@ -706,9 +706,31 @@ def make_prediction(results, home, away, match_date, league, fixture=None):
     context = derive_match_context(results, home, away, match_date, league)
     context["weather"] = derive_weather_context(fixture or {"date": match_date})
 
-    home_win = sum(x["probability"] for x in dist if x["home_goals"] > x["away_goals"])
-    draw = sum(x["probability"] for x in dist if x["home_goals"] == x["away_goals"])
-    away_win = sum(x["probability"] for x in dist if x["home_goals"] < x["away_goals"])
+    # Une seule source de vérité pour les probabilités 1X2 :
+    # les outcomes API reprennent exactement les valeurs arrondies exposées
+    # dans le marché 1X2, lui-même agrégé depuis la distribution de scores.
+    one_x_two = markets.get("available", {}).get("1x2", {})
+    home_win = float(one_x_two.get("1", 0.0))
+    draw = float(one_x_two.get("X", 0.0))
+    away_win = float(one_x_two.get("2", 0.0))
+
+    market_consistency = {
+        "version": 1,
+        "score_exact_top1": dist[0]["score"],
+        "score_exact_and_core_markets_share_distribution": True,
+        "core_markets": [
+            "1x2", "double_chance", "btts", "over_under",
+            "european_handicap"
+        ],
+        "independent_historical_markets": ["ht_ft", "cards", "corners"],
+        "note": (
+            "Le score exact est le score individuel le plus probable. "
+            "Le 1X2 et les autres marchés cœur sont les sommes de plusieurs "
+            "scores de la même distribution : leurs choix peuvent donc "
+            "différer sans contradiction. HT/FT, cartons et corners "
+            "proviennent de modèles historiques distincts."
+        )
+    }
 
     return {
         "top_scores": [
@@ -717,10 +739,11 @@ def make_prediction(results, home, away, match_date, league, fixture=None):
         "distribution": dist,
         "expected_goals": {"home": lh, "away": la},
         "outcomes": {
-            "home_win": round(home_win, 2),
-            "draw": round(draw, 2),
-            "away_win": round(away_win, 2)
+            "home_win": home_win,
+            "draw": draw,
+            "away_win": away_win
         },
+        "market_consistency": market_consistency,
         "sample": sample,
         "markets": markets,
         "context": context,

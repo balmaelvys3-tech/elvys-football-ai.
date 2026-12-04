@@ -46,6 +46,33 @@ class DerivedMarketsTests(unittest.TestCase):
         for outcome in markets.values():
             self.assertAlmostEqual(sum(outcome.values()), 100.0, places=2)
 
+    def test_core_market_source_and_consistency_metadata_are_explicit(self):
+        result = derive_markets(self.distribution)
+        self.assertTrue(result["consistency"]["core_markets_share_score_distribution"])
+        self.assertEqual(
+            result["sources"]["1x2"],
+            result["sources"]["double_chance"]
+        )
+        self.assertEqual(
+            set(result["consistency"]["independent_historical_markets"]),
+            {"ht_ft", "cards", "corners"}
+        )
+
+    def test_each_market_probability_is_bounded(self):
+        available = derive_markets(self.distribution)["available"]
+        for outcome in available["1x2"].values():
+            self.assertGreaterEqual(outcome, 0.0)
+            self.assertLessEqual(outcome, 100.0)
+        for market in ("double_chance", "btts"):
+            for probability in available[market].values():
+                self.assertGreaterEqual(probability, 0.0)
+                self.assertLessEqual(probability, 100.0)
+        for lines in (available["over_under"], available["european_handicap"]):
+            for outcomes in lines.values():
+                for probability in outcomes.values():
+                    self.assertGreaterEqual(probability, 0.0)
+                    self.assertLessEqual(probability, 100.0)
+
     def test_invalid_distribution_is_not_fabricated(self):
         result = derive_markets([
             {"home_goals": -1, "away_goals": 0, "probability": 50},

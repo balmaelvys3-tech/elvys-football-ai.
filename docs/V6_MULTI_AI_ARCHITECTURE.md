@@ -97,10 +97,12 @@ Les abonnements ChatGPT et Claude ne remplacent pas automatiquement les crédits
 ## Plan de livraison
 
 ### Phase 1 — Audit et protection (en cours)
-- Vérifier la correction Dixon-Coles et ses contraintes mathématiques.
-- Renforcer la validation des scores et des dates.
-- Examiner le verrouillage des pronostics et le règlement des résultats.
-- Ajouter des tests de non-régression et de non-fuite temporelle.
+- [x] Remplacer le plancher artificiel Dixon-Coles par les facteurs standards et tester leur positivité aux bornes des paramètres.
+- [x] Utiliser les alias de clubs explicitement connus dans l'historique, les ratings Elo et la détection des conflits de calendrier.
+- [x] Ne plus présenter midi comme heure réelle lorsqu'une heure de coup d'envoi manque ; le match reste visible avec l'indication « Heure non fournie ».
+- [x] Étendre l'exécution CI à la branche V6 ; dernière exécution contrôlée : 100 tests réussis, 1 test ignoré.
+- [ ] Poursuivre l'audit du verrouillage et du règlement des résultats.
+- [ ] Compléter les tests de validation des scores et des dates.
 
 ### Phase 2 — Interfaces fournisseurs
 - Créer une interface commune de fournisseur.
@@ -124,14 +126,16 @@ Les abonnements ChatGPT et Claude ne remplacent pas automatiquement les crédits
 - Vérification CI et revue humaine.
 - Fusion et déploiement uniquement après autorisation explicite.
 
-## Risques techniques déjà identifiés pendant l'audit
+## Constats techniques vérifiés pendant l'audit
 
-- La fonction de distribution applique actuellement un plancher de `0.70` aux facteurs Dixon-Coles. Ce plancher peut déformer la correction statistique ; sa suppression ou son remplacement doit être accompagné de contraintes de positivité et de tests numériques.
-- La conversion des heures de calendrier ajoute actuellement un décalage fixe `+01:00`. Il faut d'abord établir le fuseau réel des sources avant de modifier ce comportement.
-- La validation du score final utilise `int(...)` et doit être testée contre les valeurs décimales, chaînes vides, nombres négatifs et valeurs aberrantes.
-- Le règlement des résultats doit rester conservateur en cas de doublons ou de scores contradictoires.
+- Les facteurs Dixon-Coles standards sont maintenant appliqués sans plancher artificiel. Avec les bornes de taux attendus (domicile 0.20–3.8, extérieur 0.20–3.5) et de rho (-0.15 à 0.05), les quatre facteurs restent positifs ; un test vérifie les deux extrêmes de rho.
+- La documentation de la source Open Matchday précise que les dates sont en UTC et que les heures `HH:MM` suivent une convention fixe CET-1 (UTC+1), avec une possible différence d'une heure par rapport à l'heure locale en été. Le décalage `+01:00` est donc conforme au contrat de cette source, pas un fuseau local universel.
+- Quand l'heure d'un match est absente ou invalide, l'application ne filtre plus le match à partir d'une heure inventée. L'horodatage de midi reste une clé technique interne imposée par le schéma SQL ; l'API renvoie `time: null` et l'interface affiche « Heure non fournie ».
+- Les alias explicites et non ambigus sont désormais appliqués de façon cohérente aux historiques, à Elo et à la détection de conflits d'horaire.
+- La validation du score final utilise toujours `int(...)`. Elle rejette les chaînes décimales, les champs vides et les valeurs négatives ; l'audit doit encore déterminer si une validation supplémentaire est nécessaire sans rejeter des scores de football rares mais valides.
+- Le règlement reste à examiner pour confirmer la traçabilité des résultats déjà verrouillés, notamment les cas de doublons et de scores contradictoires.
 
-Ces points sont des pistes d'audit, pas des corrections déjà appliquées.
+La dernière exécution GitHub Actions contrôlée sur la branche V6 a terminé avec succès : 100 tests exécutés, aucun échec, 1 test ignoré. Ces tests valident le code de la branche, pas encore son déploiement en production.
 
 ## Critères d'acceptation V6
 

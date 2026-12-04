@@ -49,6 +49,8 @@ class WalkForwardBacktestTests(unittest.TestCase):
         self.assertEqual(report["metrics"]["score_probability_missing"], 1)
         self.assertTrue(math.isfinite(report["metrics"]["exact_score_log_loss"]))
         self.assertGreater(report["metrics"]["exact_score_log_loss"], 10)
+        self.assertTrue(math.isfinite(report["metrics"]["one_x_two_log_loss"]))
+        self.assertGreater(report["metrics"]["one_x_two_log_loss"], 10)
 
     def test_invalid_or_reversed_dates_are_rejected(self):
         with self.assertRaises(ValueError):
@@ -62,6 +64,7 @@ class WalkForwardBacktestTests(unittest.TestCase):
         self.assertEqual(report["matches_available_in_period"], 0)
         self.assertIsNone(report["metrics"]["one_x_two_accuracy"])
         self.assertIsNone(report["metrics"]["one_x_two_brier"])
+        self.assertIsNone(report["metrics"]["one_x_two_log_loss"])
         self.assertIsNone(report["metrics"]["exact_score_log_loss"])
 
 
@@ -87,6 +90,7 @@ class WalkForwardBacktestTests(unittest.TestCase):
         self.assertEqual(metrics["league_average_baseline"]["matches"], 1)
         self.assertEqual(metrics["comparison"]["exact_top1_delta_percentage_points"], 100.0)
         self.assertEqual(metrics["comparison"]["one_x_two_brier_delta_current_minus_baseline"], -2.0)
+        self.assertLess(metrics["comparison"]["one_x_two_log_loss_delta_current_minus_baseline"], 0)
 
     def test_league_baseline_excludes_same_day_and_future_results(self):
         from app import league_baseline

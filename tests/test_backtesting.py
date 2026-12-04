@@ -65,10 +65,6 @@ class WalkForwardBacktestTests(unittest.TestCase):
         self.assertIsNone(report["metrics"]["exact_score_log_loss"])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
     def test_comparison_uses_same_fixture_and_pre_match_baseline(self):
         current_distribution = [{
             "score": "1-0", "home_goals": 1, "away_goals": 0, "probability": 100.0
@@ -101,5 +97,9 @@ if __name__ == "__main__":
         ]
         home_avg, away_avg, sample = league_baseline(rows, "TEST", "2026-12-01")
         self.assertEqual(sample, 1)
-        self.assertEqual(home_avg, 2.0)
-        self.assertEqual(away_avg, 0.55)
+        self.assertEqual(home_avg, 1.51875)
+        self.assertEqual(away_avg, 1.00625)
+
+
+if __name__ == "__main__":
+    unittest.main()

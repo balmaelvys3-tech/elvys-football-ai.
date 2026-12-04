@@ -94,6 +94,7 @@ def walk_forward_report(results, start_date, end_date, limit=200):
         actual_h, actual_a = valid_score(row)
 
         actual_score = "{}-{}".format(actual_h, actual_a)
+        distribution = prediction.get("distribution") or []
         current = _distribution_metrics(distribution, actual_h, actual_a)
         # Référence simple : moyennes buts de la ligue calculées avant le jour du match.
         baseline_home, baseline_away, baseline_sample = league_baseline(results, league, day.isoformat())

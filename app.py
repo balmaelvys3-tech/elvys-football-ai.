@@ -33,14 +33,16 @@ DB_PATH = os.getenv("DATABASE_PATH", DEFAULT_DB_PATH)
 CONFIGURED_DB_PATH = DB_PATH
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 HISTORY_MATCHES = max(5, min(20, int(os.getenv("HISTORY_MATCHES", "12"))))
-MAX_GOALS = 8
+# Expanded score grid and bounded controls for controlled walk-forward experiments.
+MAX_GOALS = max(8, min(12, int(os.getenv("MAX_GOALS", "10"))))
 CACHE_SECONDS = max(300, int(os.getenv("CACHE_SECONDS", "21600")))
 REQUEST_TIMEOUT = 25
 MAX_WORKERS = max(4, min(16, int(os.getenv("DOWNLOAD_WORKERS", "12"))))
 ELO_INITIAL = 1500.0
-ELO_K = 22.0
-HOME_ELO_ADVANTAGE = 55.0
-RECENCY_HALF_LIFE_DAYS = 75.0
+ELO_K = max(8.0, min(40.0, float(os.getenv("ELO_K", "22"))))
+HOME_ELO_ADVANTAGE = max(0.0, min(100.0, float(os.getenv("HOME_ELO_ADVANTAGE", "55"))))
+RECENCY_HALF_LIFE_DAYS = max(30.0, min(180.0, float(os.getenv("RECENCY_HALF_LIFE_DAYS", "75"))))
+DIXON_COLES_RHO = max(-0.15, min(0.05, float(os.getenv("DIXON_COLES_RHO", "-0.055"))))
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("elvys")
@@ -622,7 +624,11 @@ def estimate_rates(home_history, away_history, results, league, match_date, home
         "away_elo": round(away_elo, 1),
         "league_scope": "same_competition",
         "method": "Forme pondérée dans le temps + moyennes de ligue + Elo + Poisson-Dixon-Coles",
-        "recency_half_life_days": RECENCY_HALF_LIFE_DAYS
+        "recency_half_life_days": RECENCY_HALF_LIFE_DAYS,
+        "score_grid_max_goals": MAX_GOALS,
+        "elo_k": ELO_K,
+        "home_elo_advantage": HOME_ELO_ADVANTAGE,
+        "dixon_coles_rho": DIXON_COLES_RHO
     }
 
 
@@ -632,7 +638,7 @@ def poisson(k, lam):
 
 def score_distribution(lh, la):
     matrix = []
-    rho = -0.055
+    rho = DIXON_COLES_RHO
 
     for h in range(MAX_GOALS + 1):
         for a in range(MAX_GOALS + 1):

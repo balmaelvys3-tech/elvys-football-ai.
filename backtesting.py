@@ -45,7 +45,7 @@ def _aggregate_metrics(items):
     if not n:
         return {"matches": 0, "exact_score_top1_rate": None, "exact_score_top5_rate": None,
                 "one_x_two_accuracy": None, "one_x_two_brier": None,
-                "exact_score_log_loss": None, "score_probability_missing": 0}
+                "exact_score_log_loss": None, "score_probability_missing": 0, "score_probability_samples": 0}
     exact = sum(x["exact_hit"] for x in items)
     top5 = sum(x["top5_hit"] for x in items)
     outcome = sum(x["outcome_hit"] for x in items)
@@ -60,6 +60,7 @@ def _aggregate_metrics(items):
         "one_x_two_brier": round(sum(x["outcome_brier"] for x in items) / n, 5),
         "exact_score_log_loss": round(-sum(math.log(max(SCORE_PROBABILITY_FLOOR, x["actual_score_probability"] or 0.0)) for x in items) / n, 5),
         "score_probability_missing": sum(x["actual_score_probability"] is None for x in items),
+        "score_probability_samples": n,
     }
 
 
@@ -139,6 +140,7 @@ def walk_forward_report(results, start_date, end_date, limit=200):
         "matches_available_in_period": matches_available,
         "truncated_at_limit": truncated,
         "metrics": {
+            **current_metrics,
             "current_model": current_metrics,
             "league_average_baseline": baseline_metrics,
             "comparison": {

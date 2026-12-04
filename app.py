@@ -902,11 +902,12 @@ def status():
         "competitions_available": len(fixture_paths),
         "sources": {
             "Open Matchday": "connected" if data_ok else "error",
+            "ESPN": "public_partial_coverage",
             "Forebet": "not_connected",
             "FootballPredictions.net": "not_connected",
             "BettingClosed": "not_connected"
         },
-        "model": "ELVYS Poisson-Elo V4.1 · marchés V5.0",
+        "model": "Moteur Poisson-Elo V4.1 · marchés FT V5.0",
         "history_matches_per_team": HISTORY_MATCHES,
         "database": "Neon PostgreSQL" if DATABASE_URL and DB_PATH == CONFIGURED_DB_PATH else "SQLite",
         "season": SEASON_CODE,
@@ -930,7 +931,7 @@ def status():
             "motivation": "not_available",
             "referee": "not_available"
         },
-        "note": "Interface V5 et marchés dérivés. Moteur Poisson-Elo V4.1. Les facteurs non couverts par la source sont signalés comme indisponibles et ne sont pas inventés.",
+        "note": "Interface V5.0 · moteur prédictif Poisson-Elo V4.1 · marchés FT dérivés V5.0. Open Matchday fournit calendrier et résultats ; ESPN public fournit les scores en direct avec couverture partielle. Les autres facteurs non couverts sont signalés comme indisponibles et ne sont pas inventés.",
         "error": error
     }
 
@@ -1946,6 +1947,12 @@ def performance_calibration():
             bucket["probability_sum"] += probability
             bucket["observed_sum"] += int(actual == index)
 
+    valid_predictions = max(
+        (sum(bucket["count"] for bucket in values)
+         for values in buckets.values()),
+        default=0
+    )
+
     output = {}
     for key, values in buckets.items():
         output[key] = []
@@ -1957,8 +1964,16 @@ def performance_calibration():
                 "mean_predicted": round(bucket["probability_sum"] / count, 2) if count else None,
                 "observed_rate": round(100 * bucket["observed_sum"] / count, 2) if count else None
             })
-    return {"outcomes": output, "matches_settled": len(rows),
-            "note": "Chaque classe 1X2 est évaluée séparément. Les petits effectifs restent incertains."}
+    return {
+        "outcomes": output,
+        "matches_settled": len(rows),
+        "predictions_with_valid_1x2": valid_predictions,
+        "note": (
+            "Les tableaux montrent uniquement les tranches de probabilité "
+            "ayant au moins un pronostic valide. Chaque classe 1X2 est "
+            "évaluée séparément ; les petits effectifs restent incertains."
+        )
+    }
 
 
 @app.get("/api/performance/monthly")

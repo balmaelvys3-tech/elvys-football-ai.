@@ -42,7 +42,8 @@ ELO_INITIAL = 1500.0
 ELO_K = max(8.0, min(40.0, float(os.getenv("ELO_K", "22"))))
 HOME_ELO_ADVANTAGE = max(0.0, min(100.0, float(os.getenv("HOME_ELO_ADVANTAGE", "55"))))
 RECENCY_HALF_LIFE_DAYS = max(30.0, min(180.0, float(os.getenv("RECENCY_HALF_LIFE_DAYS", "75"))))
-DIXON_COLES_RHO = max(-0.15, min(0.05, float(os.getenv("DIXON_COLES_RHO", "-0.055"))))
+DIXON_COLES_RHO = max(-0.15, min(0.05, float(os.getenv("DIXON_COLES_RHO", "-0.055")))
+ELO_CONFIDENCE_MATCHES = max(3, min(20, int(os.getenv("ELO_CONFIDENCE_MATCHES", "10")))))
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("elvys")
@@ -606,7 +607,13 @@ def estimate_rates(home_history, away_history, results, league, match_date, home
     elo_difference = max(-250.0, min(250.0, home_elo - away_elo))
     elo_factor = 10.0 ** (elo_difference / 400.0)
     elo_home_share = elo_factor / (1.0 + elo_factor)
-    elo_adjustment = (elo_home_share - 0.5) * 0.22
+    # A rating difference based on very few appearances is noisy. Scale its
+    # influence by each club's prior same-league sample instead of treating
+    # debutants and established teams as equally reliable.
+    home_elo_confidence = min(1.0, len(home_history) / float(ELO_CONFIDENCE_MATCHES))
+    away_elo_confidence = min(1.0, len(away_history) / float(ELO_CONFIDENCE_MATCHES))
+    elo_confidence = min(home_elo_confidence, away_elo_confidence)
+    elo_adjustment = (elo_home_share - 0.5) * 0.22 * elo_confidence
     lambda_home *= (1.0 + elo_adjustment)
     lambda_away *= (1.0 - elo_adjustment)
 
@@ -628,7 +635,9 @@ def estimate_rates(home_history, away_history, results, league, match_date, home
         "score_grid_max_goals": MAX_GOALS,
         "elo_k": ELO_K,
         "home_elo_advantage": HOME_ELO_ADVANTAGE,
-        "dixon_coles_rho": DIXON_COLES_RHO
+        "dixon_coles_rho": DIXON_COLES_RHO,
+        "elo_confidence_matches": ELO_CONFIDENCE_MATCHES,
+        "elo_confidence": round(elo_confidence, 3)
     }
 
 

@@ -219,6 +219,7 @@ class FrontendContractTests(unittest.TestCase):
             'id="performanceDetails"', 'id="top5Hit"', 'id="outcomeHit"',
             'id="scoreLogLoss"', 'id="outcomeBrier"', 'id="performanceCoverage"', 'id="leaguePerformance"', 'id="probabilityCalibration"', 'id="monthlyPerformance"', 'id="dataQuality"', 'function loadDataQuality', 'Tirs cadrés disponibles',
             "function metricValue", "function loadPerformance", "function loadLeaguePerformance", "function loadProbabilityCalibration", "function loadMonthlyPerformance", "function loadDataQuality",
+            "<details open style=", "Aucune probabilité valide disponible pour cette classe.", "predictions_with_valid_1x2",
             "function resultCard", "function loadResults", "successful_scoreboards", "ESPN CDN"
         ):
             with self.subTest(expected=expected):
@@ -515,6 +516,7 @@ class PerformanceMetricsTests(unittest.TestCase):
                       "2026-12-01T10:00:00Z", hg, ag))
         result = app.performance_calibration()
         self.assertEqual(result["matches_settled"], 4)
+        self.assertEqual(result["predictions_with_valid_1x2"], 3)
         home_bucket = next(x for x in result["outcomes"]["home_win"] if x["range"] == "80-90%")
         self.assertEqual(home_bucket["count"], 1)
         self.assertEqual(home_bucket["observed_rate"], 100.0)

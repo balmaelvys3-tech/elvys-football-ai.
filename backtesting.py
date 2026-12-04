@@ -109,6 +109,7 @@ def walk_forward_report(results, start_date, end_date, limit=200):
             "exact_hit": current["exact_hit"], "top5_hit": current["top5_hit"],
             "actual_score_probability": round(current["actual_score_probability"] * 100, 3) if current["actual_score_probability"] is not None else None,
             "outcome_hit": current["outcome_hit"], "outcome_brier": current["outcome_brier"],
+            "outcome_log_loss": current["outcome_log_loss"],
             "outcome_probabilities": {k: round(v * 100, 2) for k, v in current["outcome_probabilities"].items()},
             "baseline": {
                 "league_matches_before_date": baseline_sample,

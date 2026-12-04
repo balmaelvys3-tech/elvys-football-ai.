@@ -10,6 +10,7 @@ from fastapi import APIRouter, HTTPException, Query
 from app import data_tree, fetch_many, league_from_path, valid_score, parse_date, make_prediction
 
 router = APIRouter()
+SCORE_PROBABILITY_FLOOR = 1e-6
 
 
 def walk_forward_report(results, start_date, end_date, limit=200):
@@ -25,22 +26,21 @@ def walk_forward_report(results, start_date, end_date, limit=200):
     for row in results:
         day = parse_date(row)
         score = valid_score(row)
-        if day and start <= day <= end and score is not None and row.get("_league"):
+        if (day and start <= day <= end and score is not None
+                and row.get("_league") and row.get("home") and row.get("away")):
             candidates.append((day, row))
     candidates.sort(key=lambda item: (item[0], item[1].get("_league", ""),
                                       item[1].get("home", ""), item[1].get("away", "")))
-    truncated = len(candidates) > limit
+    matches_available = len(candidates)
+    truncated = matches_available > limit
     candidates = candidates[:limit]
 
     evaluated = []
     for day, row in candidates:
         league = row["_league"]
         home, away = row.get("home", ""), row.get("away", "")
-        if not home or not away:
-            continue
         prediction = make_prediction(results, home, away, day.isoformat(), league)
-        score = valid_score(row)
-        actual_h, actual_a = score
+        actual_h, actual_a = valid_score(row)
         actual_score = f"{actual_h}-{actual_a}"
         top = (prediction.get("top_scores") or [{}])[0].get("score")
         distribution = prediction.get("distribution") or []
@@ -77,15 +77,23 @@ def walk_forward_report(results, start_date, end_date, limit=200):
     top5_hits = sum(item["top5_hit"] for item in evaluated)
     outcome_hits = sum(item["outcome_hit"] for item in evaluated)
     briers = [item["outcome_brier"] for item in evaluated]
-    score_probs = [item["actual_score_probability"] / 100
-                   for item in evaluated if item["actual_score_probability"] is not None]
+    # Every evaluated match contributes to log loss. Scores outside the model's
+    # displayed score grid receive a small probability floor, never disappear.
+    score_probs = [
+        (item["actual_score_probability"] / 100)
+        if item["actual_score_probability"] is not None else 0.0
+        for item in evaluated
+    ]
+    missing_score_probs = sum(
+        item["actual_score_probability"] is None for item in evaluated
+    )
     return {
         "mode": "SIMULATION_WALK_FORWARD",
         "is_historical_simulation": True,
         "does_not_modify_prediction_history": True,
         "period": {"start": start_date, "end": end_date},
         "matches_evaluated": n,
-        "matches_available_in_period": len(candidates),
+        "matches_available_in_period": matches_available,
         "truncated_at_limit": truncated,
         "metrics": {
             "exact_score_top1_hits": exact_hits,
@@ -96,9 +104,11 @@ def walk_forward_report(results, start_date, end_date, limit=200):
             "one_x_two_accuracy": round(100 * outcome_hits / n, 2) if n else None,
             "one_x_two_brier": round(sum(briers) / len(briers), 5) if briers else None,
             "exact_score_log_loss": round(
-                -sum(math.log(max(0.0001, value)) for value in score_probs) / len(score_probs), 5
+                -sum(math.log(max(SCORE_PROBABILITY_FLOOR, value))
+                     for value in score_probs) / len(score_probs), 5
             ) if score_probs else None,
             "score_probability_samples": len(score_probs),
+            "score_probability_missing": missing_score_probs,
         },
         "matches": evaluated,
         "warning": (

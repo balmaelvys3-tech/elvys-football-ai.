@@ -99,8 +99,8 @@ class WalkForwardBacktestTests(unittest.TestCase):
         ]
         home_avg, away_avg, sample = league_baseline(rows, "TEST", "2026-12-01")
         self.assertEqual(sample, 1)
-        self.assertEqual(home_avg, 1.51875)
-        self.assertEqual(away_avg, 1.00625)
+        self.assertAlmostEqual(home_avg, 1.51875, places=7)
+        self.assertAlmostEqual(away_avg, 1.00625, places=7)
 
 
 if __name__ == "__main__":

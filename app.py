@@ -397,6 +397,17 @@ def fixture_time_key(row):
         return None
 
 
+def fixture_kickoff_info(match_date, row):
+    """Retourne l'horodatage de stockage et indique si l'heure est réelle."""
+    time_key = fixture_time_key(row)
+    if time_key:
+        # Open Matchday documente les heures en convention fixe CET-1 (UTC+1).
+        return f"{match_date}T{time_key}:00+01:00", True
+    # La base exige un kickoff non nul : midi sert uniquement de clé technique.
+    # Cette valeur ne doit jamais être affichée ni utilisée pour filtrer le match.
+    return f"{match_date}T12:00:00+01:00", False
+
+
 def detect_schedule_conflicts(fixtures):
     """
     Repère une équipe présente dans plusieurs rencontres le même jour
@@ -1133,18 +1144,14 @@ def fixtures(date: Optional[str] = Query(default=None)):
             if not home_team or not away_team:
                 continue
 
-            time_value = (row.get("time") or "").strip()
-            if len(time_value) == 5:
-                kickoff = f"{date}T{time_value}:00+01:00"
-            else:
-                kickoff = f"{date}T12:00:00+01:00"
+            kickoff, kickoff_time_known = fixture_kickoff_info(date, row)
 
-            try:
+            # Sans heure source, ne pas inventer midi ni exclure le match
+            # comme s'il avait déjà commencé.
+            if kickoff_time_known:
                 kickoff_dt = datetime.fromisoformat(kickoff).astimezone(timezone.utc)
                 if kickoff_dt <= now_utc:
                     continue
-            except ValueError:
-                pass
 
             league = row["_league"]
             fid = fixture_key(league, date, home_team, away_team)
@@ -1162,7 +1169,8 @@ def fixtures(date: Optional[str] = Query(default=None)):
             locked = json.loads(saved["prediction_json"])
             out.append({
                 "id": fid,
-                "time": kickoff,
+                "time": kickoff if kickoff_time_known else None,
+                "kickoff_time_known": kickoff_time_known,
                 "status": "NS",
                 "league": league,
                 "home": home_team,
@@ -1178,7 +1186,7 @@ def fixtures(date: Optional[str] = Query(default=None)):
                 "context": locked.get("context", {})
             })
 
-        out.sort(key=lambda x: x["time"])
+        out.sort(key=lambda x: x["time"] or f"{date}T12:00:00+01:00")
         return {
             "date": date,
             "fixtures": out,

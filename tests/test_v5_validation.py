@@ -228,12 +228,12 @@ class FrontendContractTests(unittest.TestCase):
 class PredictionEngineTests(unittest.TestCase):
     def test_score_distribution_is_complete_normalized_and_sorted(self):
         distribution = app.score_distribution(1.4, 1.1)
-        self.assertEqual(len(distribution), 81)
+        self.assertEqual(len(distribution), (app.MAX_GOALS + 1) ** 2)
         self.assertAlmostEqual(sum(x["probability"] for x in distribution), 100.0, delta=0.02)
         probabilities = [x["probability"] for x in distribution]
         self.assertEqual(probabilities, sorted(probabilities, reverse=True))
         self.assertTrue(all(x["probability"] >= 0 for x in distribution))
-        self.assertEqual(len({x["score"] for x in distribution}), 81)
+        self.assertEqual(len({x["score"] for x in distribution}), (app.MAX_GOALS + 1) ** 2)
 
     def test_prediction_uses_only_prior_matches_in_same_competition(self):
         rows = [

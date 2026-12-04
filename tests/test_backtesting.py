@@ -49,6 +49,8 @@ class WalkForwardBacktestTests(unittest.TestCase):
         self.assertEqual(report["metrics"]["score_probability_missing"], 1)
         self.assertTrue(math.isfinite(report["metrics"]["exact_score_log_loss"]))
         self.assertGreater(report["metrics"]["exact_score_log_loss"], 10)
+        self.assertTrue(math.isfinite(report["metrics"]["one_x_two_log_loss"]))
+        self.assertGreater(report["metrics"]["one_x_two_log_loss"], 10)
 
     def test_invalid_or_reversed_dates_are_rejected(self):
         with self.assertRaises(ValueError):
@@ -62,7 +64,47 @@ class WalkForwardBacktestTests(unittest.TestCase):
         self.assertEqual(report["matches_available_in_period"], 0)
         self.assertIsNone(report["metrics"]["one_x_two_accuracy"])
         self.assertIsNone(report["metrics"]["one_x_two_brier"])
+        self.assertIsNone(report["metrics"]["one_x_two_log_loss"])
         self.assertIsNone(report["metrics"]["exact_score_log_loss"])
+
+
+    def test_comparison_uses_same_fixture_and_pre_match_baseline(self):
+        current_distribution = [{
+            "score": "1-0", "home_goals": 1, "away_goals": 0, "probability": 100.0
+        }]
+        baseline_distribution = [{
+            "score": "0-0", "home_goals": 0, "away_goals": 0, "probability": 100.0
+        }]
+        with (
+            patch("backtesting.make_prediction", return_value={"distribution": current_distribution}) as model,
+            patch("backtesting.league_baseline", return_value=(1.1, 0.9, 12)) as baseline,
+            patch("backtesting.score_distribution", return_value=baseline_distribution) as poisson,
+        ):
+            report = walk_forward_report(self.rows, "2026-12-01", "2026-12-01")
+
+        model.assert_called_once_with(self.rows, "Alpha FC", "Beta FC", "2026-12-01", "TEST")
+        baseline.assert_called_once_with(self.rows, "TEST", "2026-12-01")
+        poisson.assert_called_once_with(1.1, 0.9)
+        metrics = report["metrics"]
+        self.assertEqual(metrics["current_model"]["matches"], 1)
+        self.assertEqual(metrics["league_average_baseline"]["matches"], 1)
+        self.assertEqual(metrics["comparison"]["exact_top1_delta_percentage_points"], 100.0)
+        self.assertEqual(metrics["comparison"]["one_x_two_brier_delta_current_minus_baseline"], -2.0)
+        self.assertLess(metrics["comparison"]["one_x_two_log_loss_delta_current_minus_baseline"], 0)
+
+    def test_league_baseline_excludes_same_day_and_future_results(self):
+        from app import league_baseline
+
+        rows = [
+            {"_league": "TEST", "date": "2026-11-20", "ft_home": "2", "ft_away": "0"},
+            {"_league": "TEST", "date": "2026-12-01", "ft_home": "9", "ft_away": "0"},
+            {"_league": "TEST", "date": "2026-12-02", "ft_home": "0", "ft_away": "8"},
+            {"_league": "OTHER", "date": "2026-11-19", "ft_home": "7", "ft_away": "7"},
+        ]
+        home_avg, away_avg, sample = league_baseline(rows, "TEST", "2026-12-01")
+        self.assertEqual(sample, 1)
+        self.assertAlmostEqual(home_avg, 1.51875, places=7)
+        self.assertAlmostEqual(away_avg, 1.00625, places=7)
 
 
 if __name__ == "__main__":

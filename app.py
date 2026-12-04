@@ -33,14 +33,18 @@ DB_PATH = os.getenv("DATABASE_PATH", DEFAULT_DB_PATH)
 CONFIGURED_DB_PATH = DB_PATH
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 HISTORY_MATCHES = max(5, min(20, int(os.getenv("HISTORY_MATCHES", "12"))))
-MAX_GOALS = 8
+# Expanded score grid and bounded controls for controlled walk-forward experiments.
+MAX_GOALS = max(8, min(12, int(os.getenv("MAX_GOALS", "10"))))
 CACHE_SECONDS = max(300, int(os.getenv("CACHE_SECONDS", "21600")))
 REQUEST_TIMEOUT = 25
 MAX_WORKERS = max(4, min(16, int(os.getenv("DOWNLOAD_WORKERS", "12"))))
 ELO_INITIAL = 1500.0
-ELO_K = 22.0
-HOME_ELO_ADVANTAGE = 55.0
-RECENCY_HALF_LIFE_DAYS = 75.0
+ELO_K = max(8.0, min(40.0, float(os.getenv("ELO_K", "22"))))
+HOME_ELO_ADVANTAGE = max(0.0, min(100.0, float(os.getenv("HOME_ELO_ADVANTAGE", "55"))))
+RECENCY_HALF_LIFE_DAYS = max(30.0, min(180.0, float(os.getenv("RECENCY_HALF_LIFE_DAYS", "75"))))
+DIXON_COLES_RHO = max(-0.15, min(0.05, float(os.getenv("DIXON_COLES_RHO", "-0.055"))))
+ELO_CONFIDENCE_MATCHES = max(3, min(20, int(os.getenv("ELO_CONFIDENCE_MATCHES", "10"))))
+BAYESIAN_PRIOR_MATCHES = max(3.0, min(15.0, float(os.getenv("BAYESIAN_PRIOR_MATCHES", "6"))))
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("elvys")
@@ -521,6 +525,15 @@ def mean(values, default):
     return sum(values) / len(values) if values else default
 
 
+def bayesian_shrink_rate(observed_rate, league_prior, sample_size, prior_matches=BAYESIAN_PRIOR_MATCHES):
+    """Régression bayésienne simple (prior Gamma-Poisson) vers la moyenne de ligue."""
+    n = max(0.0, float(sample_size))
+    strength = max(0.1, float(prior_matches))
+    if n == 0:
+        return float(league_prior)
+    return (float(observed_rate) * n + float(league_prior) * strength) / (n + strength)
+
+
 def elo_ratings(results, league, before_date):
     """Ratings Elo calculés uniquement avec les résultats antérieurs au match."""
     try:
@@ -582,19 +595,17 @@ def estimate_rates(home_history, away_history, results, league, match_date, home
     h_attack, h_conceded, hn = weighted_stats(home_history, True)
     a_attack, a_conceded, an = weighted_stats(away_history, False)
 
-    # Force relative d'attaque/défense, avec régression vers la moyenne de la ligue.
+    # Partial pooling bayésien : les petites séries restent proches du niveau
+    # moyen de la compétition ; les grands échantillons pèsent davantage.
+    h_attack = bayesian_shrink_rate(h_attack, home_avg, hn)
+    h_conceded = bayesian_shrink_rate(h_conceded, away_avg, hn)
+    a_attack = bayesian_shrink_rate(a_attack, away_avg, an)
+    a_conceded = bayesian_shrink_rate(a_conceded, home_avg, an)
+
     h_attack_strength = h_attack / max(0.5, home_avg)
     h_defence_strength = h_conceded / max(0.5, away_avg)
     a_attack_strength = a_attack / max(0.5, away_avg)
     a_defence_strength = a_conceded / max(0.5, home_avg)
-
-    h_conf = min(0.82, len(home_history) / 12.0)
-    a_conf = min(0.82, len(away_history) / 12.0)
-
-    h_attack_strength = 1 + h_conf * (h_attack_strength - 1)
-    h_defence_strength = 1 + h_conf * (h_defence_strength - 1)
-    a_attack_strength = 1 + a_conf * (a_attack_strength - 1)
-    a_defence_strength = 1 + a_conf * (a_defence_strength - 1)
 
     lambda_home = home_avg * h_attack_strength * a_defence_strength
     lambda_away = away_avg * a_attack_strength * h_defence_strength
@@ -604,7 +615,13 @@ def estimate_rates(home_history, away_history, results, league, match_date, home
     elo_difference = max(-250.0, min(250.0, home_elo - away_elo))
     elo_factor = 10.0 ** (elo_difference / 400.0)
     elo_home_share = elo_factor / (1.0 + elo_factor)
-    elo_adjustment = (elo_home_share - 0.5) * 0.22
+    # A rating difference based on very few appearances is noisy. Scale its
+    # influence by each club's prior same-league sample instead of treating
+    # debutants and established teams as equally reliable.
+    home_elo_confidence = min(1.0, len(home_history) / float(ELO_CONFIDENCE_MATCHES))
+    away_elo_confidence = min(1.0, len(away_history) / float(ELO_CONFIDENCE_MATCHES))
+    elo_confidence = min(home_elo_confidence, away_elo_confidence)
+    elo_adjustment = (elo_home_share - 0.5) * 0.22 * elo_confidence
     lambda_home *= (1.0 + elo_adjustment)
     lambda_away *= (1.0 - elo_adjustment)
 
@@ -622,7 +639,14 @@ def estimate_rates(home_history, away_history, results, league, match_date, home
         "away_elo": round(away_elo, 1),
         "league_scope": "same_competition",
         "method": "Forme pondérée dans le temps + moyennes de ligue + Elo + Poisson-Dixon-Coles",
-        "recency_half_life_days": RECENCY_HALF_LIFE_DAYS
+        "recency_half_life_days": RECENCY_HALF_LIFE_DAYS,
+        "score_grid_max_goals": MAX_GOALS,
+        "elo_k": ELO_K,
+        "home_elo_advantage": HOME_ELO_ADVANTAGE,
+        "dixon_coles_rho": DIXON_COLES_RHO,
+        "elo_confidence_matches": ELO_CONFIDENCE_MATCHES,
+        "elo_confidence": round(elo_confidence, 3),
+        "bayesian_prior_matches": BAYESIAN_PRIOR_MATCHES
     }
 
 
@@ -632,7 +656,7 @@ def poisson(k, lam):
 
 def score_distribution(lh, la):
     matrix = []
-    rho = -0.055
+    rho = DIXON_COLES_RHO
 
     for h in range(MAX_GOALS + 1):
         for a in range(MAX_GOALS + 1):

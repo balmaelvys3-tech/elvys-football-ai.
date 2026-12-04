@@ -2,6 +2,7 @@ import unittest
 from datetime import date
 
 from app import (
+    bayesian_shrink_rate,
     elo_ratings,
     league_baseline,
     make_prediction,
@@ -67,6 +68,38 @@ class PredictionQualityTests(unittest.TestCase):
         self.assertAlmostEqual(
             sum(x["probability"] for x in prediction["distribution"]), 100.0, places=2
         )
+
+    def test_elo_adjustment_is_shrunk_for_small_team_samples(self):
+        from unittest.mock import patch
+
+        rows = [
+            {"_league": "TEST_LEAGUE", "date": "2026-11-10", "home": "Alpha FC",
+             "away": "Beta FC", "ft_home": "4", "ft_away": "0"},
+        ]
+        with patch("app.ELO_CONFIDENCE_MATCHES", 10):
+            _, _, sample = __import__("app").estimate_rates(
+                __import__("app").team_history(rows, "Alpha FC", self.target_date, "TEST_LEAGUE"),
+                __import__("app").team_history(rows, "Beta FC", self.target_date, "TEST_LEAGUE"),
+                rows, "TEST_LEAGUE", self.target_date, "Alpha FC", "Beta FC"
+            )
+        self.assertEqual(sample["elo_confidence"], 0.1)
+        self.assertEqual(sample["elo_confidence_matches"], 10)
+
+    def test_bayesian_shrinkage_returns_prior_without_history(self):
+        self.assertEqual(bayesian_shrink_rate(3.0, 1.4, 0, prior_matches=6), 1.4)
+
+    def test_bayesian_shrinkage_reduces_small_sample_extremes(self):
+        small = bayesian_shrink_rate(3.0, 1.4, 2, prior_matches=6)
+        large = bayesian_shrink_rate(3.0, 1.4, 20, prior_matches=6)
+        self.assertGreater(small, 1.4)
+        self.assertLess(small, 3.0)
+        self.assertGreater(large, small)
+        self.assertLess(large, 3.0)
+
+    def test_bayesian_shrinkage_is_symmetric(self):
+        high = bayesian_shrink_rate(2.4, 1.2, 5, prior_matches=6)
+        low = bayesian_shrink_rate(0.0, 1.2, 5, prior_matches=6)
+        self.assertAlmostEqual(high - 1.2, 1.2 - low, places=10)
 
     def test_other_competitions_do_not_change_league_baseline(self):
         unrelated = self.past + [

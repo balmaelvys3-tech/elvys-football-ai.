@@ -66,7 +66,7 @@ def _aggregate_metrics(items):
     }
 
 
-def walk_forward_report(results, start_date, end_date, limit=200):
+def walk_forward_report(results, start_date, end_date, limit=200, offset=0):
     try:
         start = datetime.strptime(start_date, "%Y-%m-%d").date()
         end = datetime.strptime(end_date, "%Y-%m-%d").date()
@@ -74,6 +74,8 @@ def walk_forward_report(results, start_date, end_date, limit=200):
         raise ValueError("Dates attendues au format AAAA-MM-JJ.") from exc
     if end < start:
         raise ValueError("La date de fin doit être postérieure à la date de début.")
+    if not isinstance(offset, int) or offset < 0:
+        raise ValueError("offset doit être un entier positif ou nul.")
 
     candidates = []
     for row in results:
@@ -85,8 +87,9 @@ def walk_forward_report(results, start_date, end_date, limit=200):
     candidates.sort(key=lambda item: (item[0], item[1].get("_league", ""),
                                       item[1].get("home", ""), item[1].get("away", "")))
     matches_available = len(candidates)
-    truncated = matches_available > limit
-    candidates = candidates[:limit]
+    page_end = offset + limit
+    truncated = matches_available > page_end
+    candidates = candidates[offset:page_end]
 
     evaluated = []
     for day, row in candidates:
@@ -124,6 +127,15 @@ def walk_forward_report(results, start_date, end_date, limit=200):
 
 
     n = len(evaluated)
+    predicted_score_counts = {}
+    for item in evaluated:
+        score = item["predicted_score"]
+        if score:
+            predicted_score_counts[score] = predicted_score_counts.get(score, 0) + 1
+    score_frequency = [
+        {"score": score, "count": count, "rate": round(100 * count / n, 2)}
+        for score, count in sorted(predicted_score_counts.items(), key=lambda pair: (-pair[1], pair[0]))
+    ]
     current_items = [{
         "exact_hit": x["exact_hit"], "top5_hit": x["top5_hit"],
         "outcome_hit": x["outcome_hit"], "outcome_brier": x["outcome_brier"],
@@ -145,7 +157,14 @@ def walk_forward_report(results, start_date, end_date, limit=200):
         "period": {"start": start_date, "end": end_date},
         "matches_evaluated": n,
         "matches_available_in_period": matches_available,
+        "offset": offset,
+        "limit": limit,
+        "matches_returned": n,
+        "has_more": truncated,
+        "next_offset": (offset + n) if truncated else None,
         "truncated_at_limit": truncated,
+        "prediction_score_frequency": score_frequency,
+        "prediction_score_frequency_scope": "current_page_only",
         "metrics": {
             **current_metrics,
             "current_model": current_metrics,
@@ -172,6 +191,7 @@ def backtest(
     start_date: str = Query(..., description="Date de début AAAA-MM-JJ"),
     end_date: str = Query(..., description="Date de fin AAAA-MM-JJ"),
     limit: int = Query(200, ge=1, le=500),
+    offset: int = Query(0, ge=0, le=10000),
 ):
     try:
         _, result_paths = data_tree()
@@ -183,7 +203,7 @@ def backtest(
                 row = dict(entry)
                 row["_league"] = league
                 rows.append(row)
-        report = walk_forward_report(rows, start_date, end_date, limit)
+        report = walk_forward_report(rows, start_date, end_date, limit, offset)
         report["source_files_loaded"] = len(result_map)
         report["source_warnings"] = errors[:8]
         return report

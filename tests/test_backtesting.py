@@ -72,9 +72,11 @@ class WalkForwardBacktestTests(unittest.TestCase):
         baseline_distribution = [{
             "score": "0-0", "home_goals": 0, "away_goals": 0, "probability": 100.0
         }]
-        with patch("backtesting.make_prediction", return_value={"distribution": current_distribution}) as model, \\
-             patch("backtesting.league_baseline", return_value=(1.1, 0.9, 12)) as baseline, \\
-             patch("backtesting.score_distribution", return_value=baseline_distribution) as poisson:
+        with (
+            patch("backtesting.make_prediction", return_value={"distribution": current_distribution}) as model,
+            patch("backtesting.league_baseline", return_value=(1.1, 0.9, 12)) as baseline,
+            patch("backtesting.score_distribution", return_value=baseline_distribution) as poisson,
+        ):
             report = walk_forward_report(self.rows, "2026-12-01", "2026-12-01")
 
         model.assert_called_once_with(self.rows, "Alpha FC", "Beta FC", "2026-12-01", "TEST")

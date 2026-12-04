@@ -275,6 +275,11 @@ def canonical_team_name(value):
         "go ahead eagles": "go ahead eagles",
         "top oss": "oss",
         "oss": "oss",
+        # Alias explicite et non ambigu pour le Deportivo de La Corogne.
+        # Le nom générique "Deportivo" reste volontairement distinct.
+        "dep a coruna": "deportivo la coruna",
+        "deportivo de la coruna": "deportivo la coruna",
+        "deportivo la coruna": "deportivo la coruna",
     }
     return aliases.get(name, name)
 
@@ -738,6 +743,39 @@ def pending_leagues():
     return {row["league"] for row in rows if row["league"]}
 
 
+def matching_result_for_prediction(prediction, valid_results):
+    """Retourne un résultat seulement si l'identité est unique et le score cohérent."""
+    matches = [
+        (score, result) for score, result in valid_results
+        if same_fixture_identity(
+            prediction["league"], prediction["kickoff"],
+            prediction["home"], prediction["away"],
+            result.get("_league"), result.get("date"),
+            result.get("home"), result.get("away")
+        )
+    ]
+    if not matches:
+        return None
+
+    distinct_scores = {score for score, _ in matches}
+    if len(distinct_scores) != 1:
+        log.warning(
+            "Règlement suspendu : résultats contradictoires pour %s — %s / %s",
+            prediction["league"], prediction["home"], prediction["away"]
+        )
+        return None
+
+    # Si plusieurs fournisseurs/lignes donnent le même score, garder la ligne
+    # la plus complète pour préserver les statistiques des marchés secondaires.
+    return max(
+        matches,
+        key=lambda pair: sum(
+            value not in (None, "") for key, value in pair[1].items()
+            if key != "_league"
+        )
+    )
+
+
 def settle_from_results(results):
     settled = 0
     if not results:
@@ -758,14 +796,7 @@ def settle_from_results(results):
                 valid_results.append((score, result))
 
         for item in pending:
-            match = next((
-                (score, result) for score, result in valid_results
-                if same_fixture_identity(
-                    item["league"], item["kickoff"], item["home"], item["away"],
-                    result.get("_league"), result.get("date"),
-                    result.get("home"), result.get("away")
-                )
-            ), None)
+            match = matching_result_for_prediction(item, valid_results)
             if match is None:
                 continue
             score, result = match

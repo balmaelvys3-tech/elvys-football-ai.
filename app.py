@@ -595,12 +595,6 @@ def estimate_rates(home_history, away_history, results, league, match_date, home
     h_attack, h_conceded, hn = weighted_stats(home_history, True)
     a_attack, a_conceded, an = weighted_stats(away_history, False)
 
-    # Force relative d'attaque/défense, avec régression vers la moyenne de la ligue.
-    h_attack_strength = h_attack / max(0.5, home_avg)
-    h_defence_strength = h_conceded / max(0.5, away_avg)
-    a_attack_strength = a_attack / max(0.5, away_avg)
-    a_defence_strength = a_conceded / max(0.5, home_avg)
-
     # Partial pooling bayésien : les petites séries restent proches du niveau
     # moyen de la compétition ; les grands échantillons pèsent davantage.
     h_attack = bayesian_shrink_rate(h_attack, home_avg, hn)

@@ -42,8 +42,8 @@ ELO_INITIAL = 1500.0
 ELO_K = max(8.0, min(40.0, float(os.getenv("ELO_K", "22"))))
 HOME_ELO_ADVANTAGE = max(0.0, min(100.0, float(os.getenv("HOME_ELO_ADVANTAGE", "55"))))
 RECENCY_HALF_LIFE_DAYS = max(30.0, min(180.0, float(os.getenv("RECENCY_HALF_LIFE_DAYS", "75"))))
-DIXON_COLES_RHO = max(-0.15, min(0.05, float(os.getenv("DIXON_COLES_RHO", "-0.055")))
-ELO_CONFIDENCE_MATCHES = max(3, min(20, int(os.getenv("ELO_CONFIDENCE_MATCHES", "10")))))
+DIXON_COLES_RHO = max(-0.15, min(0.05, float(os.getenv("DIXON_COLES_RHO", "-0.055"))))
+ELO_CONFIDENCE_MATCHES = max(3, min(20, int(os.getenv("ELO_CONFIDENCE_MATCHES", "10"))))
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("elvys")

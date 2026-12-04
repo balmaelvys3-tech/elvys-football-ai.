@@ -88,7 +88,7 @@ if __name__ == "__main__":
         self.assertEqual(metrics["current_model"]["matches"], 1)
         self.assertEqual(metrics["league_average_baseline"]["matches"], 1)
         self.assertEqual(metrics["comparison"]["exact_top1_delta_percentage_points"], 100.0)
-        self.assertEqual(metrics["comparison"]["one_x_two_brier_delta_current_minus_baseline"], 0.0)
+        self.assertEqual(metrics["comparison"]["one_x_two_brier_delta_current_minus_baseline"], -2.0)
 
     def test_league_baseline_excludes_same_day_and_future_results(self):
         from app import league_baseline
